@@ -32,6 +32,10 @@ def _repo_path(value: object) -> Path | None:
 
 
 def validate_docs(path: str | Path) -> tuple[list[dict], list[str]]:
+    path = Path(path)
+    if not path.is_file():
+        return [], [f"{path}: файла немає"]
+
     rows, errors = check_file(str(path), {"dev", "test"})
     pairs: set[tuple[str, str]] = set()
     for number, row in enumerate(rows, start=1):
