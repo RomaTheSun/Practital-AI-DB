@@ -290,6 +290,67 @@ def block_tools(_prices: dict) -> str:
     return md_table(headers, table) if table else NO_DATA
 
 
+def modality_table(rows: list[dict]) -> str:
+    groups = defaultdict(list)
+    for row in rows:
+        groups[(row["alias"], row["channel"])].append(row)
+    table = []
+    for (alias, channel), group in sorted(groups.items()):
+        ok = list(latest_ok(group).values())
+        n = len(ok)
+        k = sum(bool(row["correct"]) for row in ok)
+        low, high = wilson_ci(k, n)
+        latency = statistics.median(row["latency_ms"] or 0 for row in ok) if ok else None
+        tokens = statistics.mean(row["input_tokens"] or 0 for row in ok) if ok else None
+        table.append([
+            alias,
+            group[0]["model_requested"],
+            channel,
+            n,
+            f"{k / n:.2f}" if n else "—",
+            f"[{low:.2f}; {high:.2f}]",
+            f"{latency:.0f}" if latency is not None else "—",
+            f"{tokens:.1f}" if tokens is not None else "—",
+            error_summary(group),
+        ])
+    return md_table(
+        ["псевдонім", "модель", "канал", "n", "точність", "95% ДІ", "медіана, мс", "вхідних токенів", "помилки"],
+        table,
+    ) if table else NO_DATA
+
+
+def modality_flips_table(rows: list[dict]) -> str:
+    grouped: dict[tuple[str, str], dict[str, dict]] = defaultdict(dict)
+    for row in rows:
+        if row.get("error_type") is None and row.get("src_id"):
+            grouped[(row["alias"], row["channel"])][row["src_id"]] = row
+    table = []
+    aliases = sorted({alias for alias, _ in grouped})
+    for alias in aliases:
+        base = grouped.get((alias, "text"))
+        if not base:
+            continue
+        channels = sorted(channel for model, channel in grouped if model == alias and channel != "text")
+        for channel in channels:
+            compared = grouped[(alias, channel)]
+            common = sorted(set(base) & set(compared))
+            fixed = sum(not base[key]["correct"] and compared[key]["correct"] for key in common)
+            broken = sum(base[key]["correct"] and not compared[key]["correct"] for key in common)
+            table.append([alias, f"text → {channel}", len(common), fixed, broken])
+    return md_table(
+        ["псевдонім", "порівняння", "спільних src_id", "стали правильними", "стали хибними"],
+        table,
+    ) if table else NO_DATA
+
+
+def block_modality(_prices: dict) -> str:
+    return modality_table(load_rows("results/lab2/02-*.jsonl"))
+
+
+def block_mod_flips(_prices: dict) -> str:
+    return modality_flips_table(load_rows("results/lab2/02-*.jsonl"))
+
+
 BLOCKS = {
     "tokens": ("docs/lab1/basics.md", block_tokens),
     "sampling": ("docs/lab1/basics.md", block_sampling),
@@ -299,6 +360,8 @@ BLOCKS = {
     "flips": ("docs/lab1/prompts.md", block_flips),
     "structured": ("docs/lab1/structured.md", block_structured),
     "tools": ("docs/lab1/tools.md", block_tools),
+    "modality": ("docs/lab2/modality.md", block_modality),
+    "mod_flips": ("docs/lab2/modality.md", block_mod_flips),
 }
 
 

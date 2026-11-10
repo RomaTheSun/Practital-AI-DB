@@ -33,3 +33,4 @@
 | 01 | медіашар і два API | прийнято | oversized, PDF pages, EXIF, OpenAI data URL, Gemini inline bytes, відмова текстової моделі; 54/54 |
 | 01 | генератор text/clean і валідатор provenance | прийнято | q15 ∪ injection, парне покриття каналів, SHA-256, збіг із golden, UTF-8, розмір і довга сторона; 58/58 |
 | 01 | channel-aware runner | прийнято | text не отримує медіа; clean не бачить сирий текст; preflight зупиняє текстову модель до запису; 62/62 |
+| 02 | report-блоки modality і mod_flips | прийнято | n, Wilson 95%, latency, input tokens; flips лише на спільних src_id; 64/64 |

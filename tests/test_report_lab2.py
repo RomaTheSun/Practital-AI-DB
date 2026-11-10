@@ -1,0 +1,47 @@
+import sys
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import report  # noqa: E402
+
+
+def row(alias, channel, src_id, correct, latency=100):
+    return {
+        "_file": f"02-{channel}-{alias}.jsonl",
+        "id": f"{src_id}-{channel}",
+        "src_id": src_id,
+        "alias": alias,
+        "channel": channel,
+        "model_requested": f"model-{alias}",
+        "correct": correct,
+        "latency_ms": latency,
+        "input_tokens": 20,
+        "error_type": None,
+    }
+
+
+def test_modality_table_has_wilson_interval_and_latency():
+    markdown = report.modality_table([
+        row("local-vision", "clean", "a", True, 120),
+        row("local-vision", "clean", "b", False, 80),
+    ])
+
+    assert "local-vision" in markdown
+    assert "| clean | 2 | 0.50 |" in markdown
+    assert "[0.09; 0.91]" in markdown
+    assert "| 100 | 20.0 |" in markdown
+
+
+def test_modality_flips_are_paired_by_src_id():
+    markdown = report.modality_flips_table([
+        row("local-vision", "text", "a", False),
+        row("local-vision", "text", "b", True),
+        row("local-vision", "clean", "a", True),
+        row("local-vision", "clean", "b", False),
+        row("local-vision", "clean", "only-clean", True),
+    ])
+
+    assert "text → clean" in markdown
+    assert "| 2 | 1 | 1 |" in markdown
