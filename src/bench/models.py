@@ -53,6 +53,21 @@ MODELS: dict[str, ModelSpec] = {
         free_tier=True,
         trains_on_data=False,
     ),
+    "local-vision": ModelSpec(
+        alias="local-vision",
+        api="openai_chat",
+        model="bonsai-2:2b",
+        base_url="http://localhost:11434/v1",
+        key_env=None,
+        api_key_default="ollama",
+        num_ctx=4096,
+        params={"temperature": 0, "seed": 7, "reasoning_effort": "none", "max_tokens": 2048},
+        caps={"image": True, "tools": True, "json_schema": True, "reasoning_control": True},
+        price_src="https://ollama.com/library/bonsai-2:2b",
+        price_date="2026-11-10",
+        free_tier=True,
+        trains_on_data=False,
+    ),
     "openai": ModelSpec(
         alias="openai",
         api="openai_chat",
@@ -84,7 +99,7 @@ MODELS: dict[str, ModelSpec] = {
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         key_env="GEMINI_API_KEY",
         params={"reasoning_effort": "low"},
-        caps={"tools": True, "json_schema": True, "reasoning_control": True},
+        caps={"image": True, "tools": True, "json_schema": True, "reasoning_control": True},
         free_tier=True,
         trains_on_data=True,
         **GEMINI_PRICE,
@@ -96,7 +111,7 @@ MODELS: dict[str, ModelSpec] = {
         base_url=None,
         key_env="GEMINI_API_KEY",
         params={"thinking_level": "low"},
-        caps={"tools": True, "json_schema": True, "reasoning_control": True},
+        caps={"image": True, "tools": True, "json_schema": True, "reasoning_control": True},
         free_tier=True,
         trains_on_data=True,
         **GEMINI_PRICE,
@@ -116,5 +131,12 @@ def get(alias: str) -> ModelSpec:
             model=env("LOCAL_MODEL") or spec.model,
             base_url=env("LOCAL_BASE_URL") or spec.base_url,
             num_ctx=int(env("LOCAL_NUM_CTX") or spec.num_ctx),
+        )
+    elif alias == "local-vision":
+        spec = replace(
+            spec,
+            model=env("LOCAL_VISION_MODEL") or spec.model,
+            base_url=env("LOCAL_VISION_BASE_URL") or env("LOCAL_BASE_URL") or spec.base_url,
+            num_ctx=int(env("LOCAL_VISION_NUM_CTX") or spec.num_ctx),
         )
     return spec

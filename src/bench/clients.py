@@ -3,6 +3,7 @@
 Історія — повідомлення в стилі OpenAI. Відповідь асистента кладіть в історію
 як turn.raw_assistant_message — без змін (там непрозорі поля провайдера).
 """
+import base64
 import json
 import os
 import time
@@ -14,6 +15,7 @@ from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
 from bench import models
+from bench.media import PreparedMedia
 
 
 @dataclass
@@ -103,7 +105,36 @@ def _tool_call(call_id: str, name: str, raw: str) -> ToolCall:
         return ToolCall(call_id, name, raw, None, str(exc))
 
 
-def _openai_chat(spec, messages, tools, schema, params) -> Turn:
+def _last_user_index(messages: list[dict]) -> int:
+    try:
+        return max(index for index, message in enumerate(messages) if message["role"] == "user")
+    except ValueError as exc:
+        raise ValueError("для медіа потрібне повідомлення user") from exc
+
+
+def _data_url(item: PreparedMedia) -> str:
+    encoded = base64.b64encode(item.data).decode("ascii")
+    return f"data:{item.mime_type};base64,{encoded}"
+
+
+def _openai_messages(messages: list[dict], media: list[PreparedMedia] | None) -> list[dict]:
+    if not media:
+        return messages
+    target = _last_user_index(messages)
+    converted = [dict(message) for message in messages]
+    content = converted[target]["content"]
+    parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+    converted[target]["content"] = [
+        *parts,
+        *[
+            {"type": "image_url", "image_url": {"url": _data_url(item)}}
+            for item in media
+        ],
+    ]
+    return converted
+
+
+def _openai_chat(spec, messages, tools, schema, media, params) -> Turn:
     kwargs = {key: value for key, value in params.items() if key in OPENAI_PARAMS}
     extra = {key: value for key, value in params.items() if key not in OPENAI_PARAMS}
     if spec.alias == "openrouter":
@@ -122,7 +153,7 @@ def _openai_chat(spec, messages, tools, schema, params) -> Turn:
     start = time.perf_counter()
     response = _client(spec).chat.completions.create(
         model=spec.model,
-        messages=messages,
+        messages=_openai_messages(messages, media),
         extra_body=extra or None,
         **kwargs,
     )
@@ -154,11 +185,14 @@ def _openai_chat(spec, messages, tools, schema, params) -> Turn:
     )
 
 
-def _responses_input(messages: list[dict]) -> tuple[str | None, list[dict]]:
+def _responses_input(
+    messages: list[dict], media: list[PreparedMedia] | None = None
+) -> tuple[str | None, list[dict]]:
     """Історія OpenAI-style → параметри Responses API для текстових прогонів."""
     instructions = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
     input_items = []
-    for message in messages:
+    target = _last_user_index(messages) if media else None
+    for index, message in enumerate(messages):
         if message["role"] == "system":
             continue
         if "response_output" in message:
@@ -172,7 +206,16 @@ def _responses_input(messages: list[dict]) -> tuple[str | None, list[dict]]:
                 "output": message["content"],
             })
         elif "response_output" not in message:
-            input_items.append({"role": message["role"], "content": message["content"]})
+            content = message["content"]
+            if index == target:
+                content = [
+                    {"type": "input_text", "text": content},
+                    *[
+                        {"type": "input_image", "image_url": _data_url(item)}
+                        for item in media or []
+                    ],
+                ]
+            input_items.append({"role": message["role"], "content": content})
     return instructions or None, input_items
 
 
@@ -191,9 +234,9 @@ def _responses_tools(tools: list[dict] | None) -> list[dict] | None:
     ]
 
 
-def _responses_chat(spec, messages, tools, schema, params) -> Turn:
+def _responses_chat(spec, messages, tools, schema, media, params) -> Turn:
     """Один крок через OpenAI Responses API, зведений до спільного Turn."""
-    instructions, input_items = _responses_input(messages)
+    instructions, input_items = _responses_input(messages, media)
     kwargs = {
         "model": spec.model,
         "input": input_items,
@@ -244,10 +287,13 @@ def _responses_chat(spec, messages, tools, schema, params) -> Turn:
     )
 
 
-def _to_gemini(messages: list[dict]) -> tuple[str | None, list[types.Content]]:
+def _to_gemini(
+    messages: list[dict], media: list[PreparedMedia] | None = None
+) -> tuple[str | None, list[types.Content]]:
     """Історія OpenAI → (system_instruction, contents) для generate_content."""
     system, contents = None, []
-    for message in messages:
+    target = _last_user_index(messages) if media else None
+    for index, message in enumerate(messages):
         if message["role"] == "system":
             system = message["content"]
         elif "gemini_content" in message:
@@ -267,12 +313,18 @@ def _to_gemini(messages: list[dict]) -> tuple[str | None, list[types.Content]]:
                 contents.append(types.Content(role="user", parts=[part]))
         else:
             role = "model" if message["role"] == "assistant" else "user"
-            contents.append(types.Content(role=role, parts=[types.Part(text=message["content"])]))
+            parts = [types.Part(text=message["content"])]
+            if index == target:
+                parts.extend(
+                    types.Part.from_bytes(data=item.data, mime_type=item.mime_type)
+                    for item in media or []
+                )
+            contents.append(types.Content(role=role, parts=parts))
     return system, contents
 
 
-def _gemini_chat(spec, messages, tools, schema, params) -> Turn:
-    system, contents = _to_gemini(messages)
+def _gemini_chat(spec, messages, tools, schema, media, params) -> Turn:
+    system, contents = _to_gemini(messages, media)
     config = dict(
         system_instruction=system,
         temperature=params.get("temperature"),
@@ -354,10 +406,13 @@ def chat(
     messages: list[dict],
     tools: list[dict] | None = None,
     schema: type[BaseModel] | None = None,
+    media: list[PreparedMedia] | None = None,
     **params,
 ) -> Turn:
     """Один крок розмови. params перекривають spec.params; None не надсилається."""
     spec = models.get(alias)
+    if media and not spec.caps.get("image"):
+        raise ValueError(f"модель {alias!r} не має caps['image']")
     merged = {key: value for key, value in {**spec.params, **params}.items() if value is not None}
     if spec.num_ctx is not None:
         merged.setdefault("num_ctx", spec.num_ctx)
@@ -365,7 +420,7 @@ def chat(
         "gemini_native": _gemini_chat,
         "openai_responses": _responses_chat,
     }.get(spec.api, _openai_chat)
-    turn = call(spec, messages, tools, schema, merged)
+    turn = call(spec, messages, tools, schema, media, merged)
     if schema is not None:
         try:
             turn.parsed = schema.model_validate_json(turn.text or "")
@@ -385,8 +440,9 @@ def generate(
     system: str,
     user: str,
     schema: type[BaseModel] | None = None,
+    media: list[PreparedMedia] | None = None,
     **params,
 ) -> Turn:
     """Тонка обгортка: один запит system + user."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    return chat(alias, messages, schema=schema, **params)
+    return chat(alias, messages, schema=schema, media=media, **params)
