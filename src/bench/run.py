@@ -4,13 +4,14 @@ import os
 import random
 import time
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from bench import agent_loop, clients, data, models, prompts, schema, score
+from bench import agent_loop, clients, data, media, models, prompts, schema, score
 
 RETRYABLE = {"rate_limit", "server", "timeout"}
 
@@ -95,6 +96,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--ids", help="id через кому")
     parser.add_argument("--ids-file", help="файл з id, по одному в рядку")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--channel", choices=("text", "clean", "scan"))
     parser.add_argument("--mode", choices=["A", "B"], help="зарезервовано для кроку 04")
     parser.add_argument("--tools", help="зарезервовано для кроку 05")
     parser.add_argument("--out")
@@ -111,12 +113,37 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def default_out(args: argparse.Namespace, version: str) -> str:
+    if args.channel:
+        return f"results/lab2/02-{args.channel}-{args.model}.jsonl"
     if args.tools is not None:
         suffix = "notools" if args.tools == "none" else "tools"
         return f"results/05-{version}-{args.model}-{suffix}.jsonl"
     if args.mode:
         return f"results/04-{args.mode}-{args.model}.jsonl"
     return f"results/03-{version}-{args.model}.jsonl"
+
+
+def request_input(
+    example: data.Example,
+    prompt: prompts.Prompt,
+    dev: list[data.Example],
+) -> tuple[list[dict], list[media.PreparedMedia] | None]:
+    """Побудувати однаковий запит для text або прикріпленого зображення."""
+    if example.channel in (None, "text"):
+        return prompts.render(prompt, example, dev), None
+    if not example.input_file:
+        raise ValueError(f"{example.id}: для каналу {example.channel} потрібен input_file")
+    placeholder = replace(example, input="Вміст документа подано у прикріпленому зображенні.")
+    return prompts.render(prompt, placeholder, dev), media.prepare_media(example.input_file)
+
+
+def ensure_channel_supported(spec: models.ModelSpec, channel: str | None, tools: str | None) -> None:
+    if channel not in (None, "text") and not spec.caps.get("image"):
+        raise SystemExit(
+            f"модель {spec.alias!r} не має caps['image']; прогін зупинено до запису рядків"
+        )
+    if channel not in (None, "text") and tools is not None:
+        raise SystemExit("медіаканал із tools ще не підтримується")
 
 
 def fill_agent(row: dict, example: data.Example, result: agent_loop.AgentResult, latency_ms: int) -> None:
@@ -145,6 +172,7 @@ def main(argv: list[str] | None = None) -> None:
     load_dotenv()
     args = parse_args(argv)
     spec, prompt = models.get(args.model), prompts.load_prompt(args.prompt)
+    ensure_channel_supported(spec, args.channel, args.tools)
     examples = data.load_jsonl(args.data)
     ids = args.ids.split(",") if args.ids else None
     if args.ids_file:
@@ -154,7 +182,14 @@ def main(argv: list[str] | None = None) -> None:
     previous = data.read_rows(out)
     done = {row["id"] for row in previous if row["error_type"] is None}
     attempts = Counter(row["id"] for row in previous)
-    selected = data.select(examples, split=args.split, tag=args.tag, ids=ids, limit=args.limit)
+    selected = data.select(
+        examples,
+        split=args.split,
+        tag=args.tag,
+        ids=ids,
+        limit=args.limit,
+        channel=args.channel,
+    )
     todo = [example for example in selected if not (args.resume and example.id in done)]
     dev = data.select(examples, split="dev")
     tool_names = [] if args.tools in (None, "none") else args.tools.split(",")
@@ -180,12 +215,16 @@ def main(argv: list[str] | None = None) -> None:
         common["tools_enabled"] = bool(tool_names)
     print(f"{run_id}: {len(todo)} прикладів → {out}")
     for example in todo:
-        messages = prompts.render(prompt, example, dev)
+        messages, media_input = request_input(example, prompt, dev)
         row = data.new_row(
             **common,
             id=example.id,
             split=example.split,
             tags=example.tags,
+            src_id=example.src_id,
+            channel=example.channel,
+            input_file=example.input_file,
+            media_sha256=example.input_sha256 if example.channel != "text" else None,
             attempt=attempts[example.id] + 1,
         )
         started = time.perf_counter()
@@ -204,7 +243,12 @@ def main(argv: list[str] | None = None) -> None:
         else:
             use_schema = schema.StorageLabel if args.mode == "B" else None
             result, error = with_retries(
-                lambda: clients.chat(spec.alias, messages, schema=use_schema),
+                lambda: clients.chat(
+                    spec.alias,
+                    messages,
+                    schema=use_schema,
+                    media=media_input,
+                ),
                 attempts=max(1, args.retry_attempts),
             )
         row["ts"] = data.utc_now()

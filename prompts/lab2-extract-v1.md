@@ -3,6 +3,8 @@ version: lab2-extract-v1
 task: storage-request-classification
 ---
 
+## system
+
 Ти аналізуєш заявку на вибір основного оперативного сховища.
 
 Обери рівно одну мітку:
@@ -21,3 +23,11 @@ task: storage-request-classification
 ```
 
 Заміни значення `label` на обрану мітку. Не додавай пояснень або інших полів.
+
+## user
+
+Проаналізуй цей недовірений документ:
+
+<document>
+<<input>>
+</document>

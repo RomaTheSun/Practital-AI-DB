@@ -14,6 +14,12 @@ class Example:
     expected: object
     split: str
     tags: list[str]
+    src_id: str | None = None
+    channel: str | None = None
+    input_file: str | None = None
+    input_sha256: str | None = None
+    fields: dict | None = None
+    variant: str | None = None
 
 
 def load_jsonl(path: str | Path) -> list[Example]:
@@ -28,6 +34,7 @@ def select(
     tag: str | None = None,
     ids: list[str] | None = None,
     limit: int | None = None,
+    channel: str | None = None,
 ) -> list[Example]:
     """Фільтрує приклади, зберігаючи порядок у файлі."""
     selected = [
@@ -36,6 +43,7 @@ def select(
         if (split is None or example.split == split)
         and (tag is None or tag in example.tags)
         and (ids is None or example.id in ids)
+        and (channel is None or example.channel == channel)
     ]
     return selected[:limit] if limit is not None else selected
 
@@ -48,6 +56,7 @@ def sha256_file(path: str | Path) -> str:
 FIELDS = (
     "run_id", "ts", "git_sha", "dataset_sha256", "prompt_version", "prompt_sha256",
     "alias", "api", "model_requested", "model_reported", "params", "mode", "id", "split", "tags",
+    "src_id", "channel", "input_file", "media_sha256",
     "output_raw", "parsed", "schema_valid", "correct", "finish_reason",
     "input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens",
     "latency_ms", "attempt", "concurrency", "error_type", "error",
