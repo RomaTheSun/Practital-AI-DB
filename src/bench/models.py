@@ -68,6 +68,21 @@ MODELS: dict[str, ModelSpec] = {
         free_tier=True,
         trains_on_data=False,
     ),
+    "local-vision-4b": ModelSpec(
+        alias="local-vision-4b",
+        api="openai_chat",
+        model="bonsai-2:4b",
+        base_url="http://localhost:11434/v1",
+        key_env=None,
+        api_key_default="ollama",
+        num_ctx=4096,
+        params={"temperature": 0, "seed": 7, "reasoning_effort": "none", "max_tokens": 2048},
+        caps={"image": True, "tools": True, "json_schema": True, "reasoning_control": True},
+        price_src="https://ollama.com/library/bonsai-2:4b",
+        price_date="2026-11-16",
+        free_tier=True,
+        trains_on_data=False,
+    ),
     "openai": ModelSpec(
         alias="openai",
         api="openai_chat",
@@ -136,6 +151,12 @@ def get(alias: str) -> ModelSpec:
         spec = replace(
             spec,
             model=env("LOCAL_VISION_MODEL") or spec.model,
+            base_url=env("LOCAL_VISION_BASE_URL") or env("LOCAL_BASE_URL") or spec.base_url,
+            num_ctx=int(env("LOCAL_VISION_NUM_CTX") or spec.num_ctx),
+        )
+    elif alias == "local-vision-4b":
+        spec = replace(
+            spec,
             base_url=env("LOCAL_VISION_BASE_URL") or env("LOCAL_BASE_URL") or spec.base_url,
             num_ctx=int(env("LOCAL_VISION_NUM_CTX") or spec.num_ctx),
         )
