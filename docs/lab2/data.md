@@ -19,6 +19,15 @@
 - EXIF у згенерованих PNG відсутній за побудовою; для імпортованих зображень медіашар переносить лише пікселі.
 - Канал `scan` буде додано лише якщо щаблина часу дозволить його прогін.
 
+## Зафіксований набір кроків 01–02
+
+- Генератор: `scripts/build_docs.py`, запуск 2026-11-16.
+- Команда: `uv run python scripts/build_docs.py --font /tmp/practical-ai-lab2-font/NotoSans.ttf --font-license /tmp/practical-ai-lab2-font/OFL.txt`.
+- Джерело: власні рядки Л1 із `data/golden.jsonl`, `split=test`, `q15 ∪ injection`: 15 `src_id` (`t01`, `t02`, `t03`, `t04`, `t06`, `t07`, `t08`, `t11`, `t13`, `t14`, `t16`, `t19`, `t20`, `t22`, `t25`).
+- Вихід: 30 рядків — по одному `text` і `clean` на кожен `src_id`; `docs.jsonl` SHA-256: `b4a7b2a0371556f0e7200d9dbbb8b561cd7c78a15d7f3c4d5fb27f86590c032c`.
+- Шрифт: Noto Sans variable, SHA-256 `bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d`; джерело — [Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosans), ліцензія [SIL Open Font License 1.1](https://github.com/google/fonts/blob/main/ofl/notosans/OFL.txt), SHA-256 `cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a`.
+- Перевірка: `uv run python scripts/validate_docs.py --path data/lab2/docs.jsonl` завершується кодом 0; розмір теки `data/lab2/` — 2,6 МБ.
+
 ## Правила порівняння
 
 - Числа: рішення щодо валюти й роздільників буде зафіксовано до кроку 04.
