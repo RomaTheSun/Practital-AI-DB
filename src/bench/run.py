@@ -109,6 +109,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="кількість транспортних спроб на приклад (для малої квоти варто 1)",
     )
     parser.add_argument("--run-id")
+    parser.add_argument(
+        "--no-dotenv",
+        action="store_true",
+        help="не читати .env; потрібні змінні середовища вже мають бути задані",
+    )
     return parser.parse_args(argv)
 
 
@@ -169,8 +174,9 @@ def fill_agent(row: dict, example: data.Example, result: agent_loop.AgentResult,
 
 
 def main(argv: list[str] | None = None) -> None:
-    load_dotenv()
     args = parse_args(argv)
+    if not args.no_dotenv:
+        load_dotenv()
     spec, prompt = models.get(args.model), prompts.load_prompt(args.prompt)
     ensure_channel_supported(spec, args.channel, args.tools)
     examples = data.load_jsonl(args.data)

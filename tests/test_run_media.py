@@ -86,3 +86,18 @@ def test_lab2_jsonl_loads_channel_fields(tmp_path):
 
     assert example.src_id == "t01" and example.channel == "clean"
     assert data.select([example], channel="clean") == [example]
+
+
+def test_no_dotenv_flag_skips_secret_file(tmp_path, monkeypatch):
+    called = False
+
+    def forbidden_dotenv(*args, **kwargs):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(run, "load_dotenv", forbidden_dotenv)
+    monkeypatch.setattr(run, "ensure_channel_supported", lambda *args: None)
+    monkeypatch.setattr(run, "data", data)
+    with pytest.raises(FileNotFoundError):
+        run.main(["--no-dotenv", "--prompt", str(tmp_path / "missing.md"), "--model", "local"])
+    assert called is False
