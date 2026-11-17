@@ -1,0 +1,20 @@
+import runpy
+from pathlib import Path
+
+from PIL import Image
+
+
+GEN = runpy.run_path(Path(__file__).parents[1] / "scripts" / "gen_backgrounds.py")
+
+
+def test_generated_background_preserves_dark_document_text(tmp_path):
+    clean, output = tmp_path / "clean.png", tmp_path / "gen.png"
+    image = Image.new("RGB", (60, 40), "white")
+    image.putpixel((5, 5), (0, 0, 0))
+    image.save(clean)
+
+    GEN["make_document_variant"](clean, Image.new("RGB", (32, 32), "#d0e4f5"), output)
+
+    result = Image.open(output).convert("RGB")
+    assert result.getpixel((5, 5)) == (0, 0, 0)
+    assert result.getpixel((50, 30)) != (255, 255, 255)
