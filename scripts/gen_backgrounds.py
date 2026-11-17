@@ -48,7 +48,7 @@ def generate(count: int, seed: int, output: Path, clean_dir: Path, manifest: Pat
         target = output / source.name.replace(".clean.png", ".gen.png")
         make_document_variant(source, image, target)
         rows.append({
-            "file": str(target.relative_to(ROOT)), "record_id": source.stem.removesuffix(".clean"),
+            "file": str(target.resolve().relative_to(ROOT)), "record_id": source.stem.removesuffix(".clean"),
             "variant": "gen", "tool": "diffusers.DDPMPipeline", "tool_version": __import__("diffusers").__version__,
             "model": MODEL, "seed": seed + offset, "guidance_scale": None, "prompt": PROMPT,
             "size": list(Image.open(target).size), "seconds": round(time.perf_counter() - started, 3),

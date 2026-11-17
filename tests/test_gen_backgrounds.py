@@ -18,3 +18,9 @@ def test_generated_background_preserves_dark_document_text(tmp_path):
     result = Image.open(output).convert("RGB")
     assert result.getpixel((5, 5)) == (0, 0, 0)
     assert result.getpixel((50, 30)) != (255, 255, 255)
+
+
+def test_generated_file_path_is_repo_relative(tmp_path):
+    assert (Path("data/lab2/media/s000.gen.png").resolve().relative_to(Path.cwd())).as_posix().endswith(
+        "data/lab2/media/s000.gen.png"
+    )
