@@ -26,6 +26,7 @@ def make_document_variant(clean: Path, background: Image.Image, output: Path) ->
     texture = background.convert("RGB").resize(document.size, Image.Resampling.BICUBIC).filter(
         ImageFilter.GaussianBlur(12)
     )
+    texture = Image.blend(Image.new("RGB", document.size, "white"), texture, 0.12)
     pixels = document.convert("L")
     mask = pixels.point(lambda value: 255 if value < 245 else 0)
     result = Image.composite(document, texture, mask)

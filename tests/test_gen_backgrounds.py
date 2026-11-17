@@ -17,7 +17,8 @@ def test_generated_background_preserves_dark_document_text(tmp_path):
 
     result = Image.open(output).convert("RGB")
     assert result.getpixel((5, 5)) == (0, 0, 0)
-    assert result.getpixel((50, 30)) != (255, 255, 255)
+    pixel = result.getpixel((50, 30))
+    assert pixel != (255, 255, 255) and min(pixel) > 200
 
 
 def test_generated_file_path_is_repo_relative(tmp_path):
