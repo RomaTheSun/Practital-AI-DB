@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from bench import agent_loop, clients, data, media, models, prompts, schema, score
+from bench.schema_fields import DocFields
 
 RETRYABLE = {"rate_limit", "server", "timeout"}
 
@@ -51,20 +52,21 @@ def evaluate(
     example: data.Example, turn: clients.Turn, mode: str | None
 ) -> tuple[object, bool | None, bool]:
     """Повертає (parsed, schema_valid, correct) для кроків 03–04."""
+    response_schema = DocFields if example.fields is not None else schema.StorageLabel
     if mode == "B":
-        parsed = turn.parsed.model_dump() if turn.parsed else None
+        parsed = turn.parsed.model_dump(mode="json") if turn.parsed else None
         valid = turn.schema_valid
     elif mode == "A":
         try:
-            parsed = schema.StorageLabel.model_validate_json(
+            parsed = response_schema.model_validate_json(
                 score.clean(turn.text or "")
-            ).model_dump()
+            ).model_dump(mode="json")
             valid = True
         except ValidationError:
             parsed, valid = None, False
     else:
         parsed, valid = score.parse_output(turn.text or ""), None
-    correct = parsed is not None and score.is_correct(example.expected, parsed)
+    correct = parsed == example.fields if example.fields is not None else (parsed is not None and score.is_correct(example.expected, parsed))
     return parsed, valid, correct
 
 
@@ -247,7 +249,7 @@ def main(argv: list[str] | None = None) -> None:
                 attempts=max(1, args.retry_attempts),
             )
         else:
-            use_schema = schema.StorageLabel if args.mode == "B" else None
+            use_schema = (DocFields if example.fields is not None else schema.StorageLabel) if args.mode == "B" else None
             result, error = with_retries(
                 lambda: clients.chat(
                     spec.alias,
