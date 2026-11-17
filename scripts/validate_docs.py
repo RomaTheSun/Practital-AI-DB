@@ -5,6 +5,7 @@ uv run python scripts/validate_docs.py --path data/lab2/docs.jsonl
 
 import argparse
 import hashlib
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 from PIL import Image
 
 from validate_golden import check_file
+from bench.schema_fields import DocFields
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA_ROOT = ROOT / "data" / "lab2" / "media"
@@ -38,6 +40,8 @@ def validate_docs(path: str | Path) -> tuple[list[dict], list[str]]:
     path = Path(path)
     if not path.is_file():
         return [], [f"{path}: файла немає"]
+    if path.name == "synth.jsonl":
+        return validate_synth(path)
 
     rows, errors = check_file(str(path), {"dev", "test"})
     golden, golden_errors = check_file(str(GOLDEN_PATH), {"dev", "test"})
@@ -136,6 +140,50 @@ def validate_docs(path: str | Path) -> tuple[list[dict], list[str]]:
     attributes = ROOT / ".gitattributes"
     if attributes.is_file() and "filter=lfs" in attributes.read_text(encoding="utf-8"):
         errors.append(".gitattributes: Git LFS для Л2 заборонено")
+    return rows, errors
+
+
+def validate_synth(path: Path) -> tuple[list[dict], list[str]]:
+    """Перевіряє синтетичний запис і його рендер, не виправляючи дані."""
+    try:
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return [], [f"{path}: JSONL не читається ({type(exc).__name__})"]
+    errors: list[str] = []
+    if len(rows) != 30:
+        errors.append(f"{path}: потрібно 30 рядків, є {len(rows)}")
+    if Counter(row.get("split") for row in rows) != Counter({"dev": 8, "test": 22}):
+        errors.append("synth: потрібні split dev=8 і test=22")
+    if sum("qc" in row.get("tags", []) for row in rows) != 15:
+        errors.append("synth: рівно 15 рядків test мають тег qc")
+    required_awkward = {"empty", "twins", "date_format", "long_list", "comma_number", "boundary"}
+    tags = {tag for row in rows for tag in row.get("tags", [])}
+    if not required_awkward <= tags:
+        errors.append(f"synth: бракує awkward-тегів {sorted(required_awkward - tags)}")
+    ids = [row.get("id") for row in rows]
+    if len(ids) != len(set(ids)):
+        errors.append("synth: id мають бути унікальними")
+    for number, row in enumerate(rows, 1):
+        prefix = f"{path}:{number}"
+        try:
+            fields = DocFields.model_validate(row.get("fields"))
+        except Exception as exc:
+            errors.append(f"{prefix}: fields не проходять схему ({type(exc).__name__})")
+            continue
+        if row.get("expected") != fields.label:
+            errors.append(f"{prefix}: expected має дорівнювати fields.label")
+        media = _repo_path(row.get("input_file"))
+        if media is None or not media.is_file():
+            errors.append(f"{prefix}: input_file відсутній або поза репозиторієм")
+            continue
+        if row.get("input_sha256") != sha256(media):
+            errors.append(f"{prefix}: input_sha256 не збігається")
+        try:
+            with Image.open(media) as image:
+                if max(image.size) > 1280:
+                    errors.append(f"{prefix}: довга сторона перевищує 1280px")
+        except (OSError, ValueError) as exc:
+            errors.append(f"{prefix}: PNG не читається ({type(exc).__name__})")
     return rows, errors
 
 
