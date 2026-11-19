@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from bench import agent_loop, clients, data, media, models, prompts, schema, score
+from bench.fields import field_matches
 from bench.schema_fields import DocFields
 
 RETRYABLE = {"rate_limit", "server", "timeout"}
@@ -85,6 +86,7 @@ def fill_turn(row: dict, example: data.Example, turn: clients.Turn, mode: str | 
         reasoning_tokens=usage.reasoning,
         cached_tokens=usage.cached,
         latency_ms=turn.latency_ms,
+        fields_correct=field_matches(example.fields, parsed) if example.fields is not None else None,
     )
 
 

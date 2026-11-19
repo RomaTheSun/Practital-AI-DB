@@ -58,6 +58,7 @@ FIELDS = (
     "alias", "api", "model_requested", "model_reported", "params", "mode", "id", "split", "tags",
     "src_id", "channel", "input_file", "media_sha256",
     "output_raw", "parsed", "schema_valid", "correct", "finish_reason",
+    "fields_correct",
     "input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens",
     "latency_ms", "attempt", "concurrency", "error_type", "error",
 )

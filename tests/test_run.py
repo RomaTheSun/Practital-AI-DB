@@ -133,6 +133,7 @@ def test_modes_a_and_b_use_document_schema_when_fields_exist(tmp_path, monkeypat
     out = tmp_path / "fields.jsonl"
     run.main(["--prompt", prompt_path, "--model", "local", "--data", data_path, "--mode", "B", "--out", str(out)])
     assert rows(out)[0]["correct"] is True and rows(out)[0]["parsed"]["doc_no"] == "IN-1000"
+    assert all(rows(out)[0]["fields_correct"].values())
 
 
 def test_tool_mode_writes_agent_fields_and_trace_path(tmp_path, monkeypatch):
