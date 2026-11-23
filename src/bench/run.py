@@ -87,6 +87,8 @@ def fill_turn(row: dict, example: data.Example, turn: clients.Turn, mode: str | 
         cached_tokens=usage.cached,
         latency_ms=turn.latency_ms,
         fields_correct=field_matches(example.fields, parsed) if example.fields is not None else None,
+        fields_expected_present={key: value is not None for key, value in example.fields.items()} if example.fields is not None else None,
+        fields_predicted_present={key: value is not None for key, value in (parsed or {}).items()} if example.fields is not None else None,
     )
 
 

@@ -351,6 +351,33 @@ def block_mod_flips(_prices: dict) -> str:
     return modality_flips_table(load_rows("results/lab2/02-*.jsonl"))
 
 
+def block_fields(_prices: dict) -> str:
+    rows = [row for row in load_rows("results/lab2/04-*.jsonl") if row.get("error_type") is None]
+    latest = list(latest_ok(rows).values())
+    if not latest:
+        return NO_DATA
+    names = ("doc_no", "total", "issued_on", "items", "note", "label")
+    table = []
+    for name in names:
+        values = [row.get("fields_correct", {}).get(name) for row in latest]
+        k, n = sum(value is True for value in values), len(values)
+        low, high = wilson_ci(k, n)
+        if name == "note":
+            expected = [row.get("fields_expected_present", {}).get(name) is True for row in latest]
+            predicted = [row.get("fields_predicted_present", {}).get(name) is True for row in latest]
+            tp = sum(e and p for e, p in zip(expected, predicted))
+            precision = tp / sum(predicted) if any(predicted) else 0.0
+            recall = tp / sum(expected) if any(expected) else 0.0
+            optional = f"P={precision:.2f}; R={recall:.2f}"
+        else:
+            optional = "—"
+        table.append([name, n, f"{k/n:.2f}", f"[{low:.2f}; {high:.2f}]", optional])
+    exact = sum(bool(row.get("correct")) for row in latest)
+    valid = sum(bool(row.get("schema_valid")) for row in latest)
+    valid_wrong = sum(bool(row.get("schema_valid")) and not bool(row.get("correct")) for row in latest)
+    return md_table(["поле", "n", "точність", "95% ДІ", "для optional"], table) + "\n\n" + md_table(["точний збіг", "валідні", "валідно, але хибно"], [[f"{exact}/{len(latest)}", f"{valid}/{len(latest)}", f"{valid_wrong}/{len(latest)}"]])
+
+
 BLOCKS = {
     "tokens": ("docs/lab1/basics.md", block_tokens),
     "sampling": ("docs/lab1/basics.md", block_sampling),
@@ -362,6 +389,7 @@ BLOCKS = {
     "tools": ("docs/lab1/tools.md", block_tools),
     "modality": ("docs/lab2/modality.md", block_modality),
     "mod_flips": ("docs/lab2/modality.md", block_mod_flips),
+    "fields": ("docs/lab2/fields.md", block_fields),
 }
 
 

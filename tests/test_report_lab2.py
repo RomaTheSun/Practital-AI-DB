@@ -45,3 +45,12 @@ def test_modality_flips_are_paired_by_src_id():
 
     assert "text → clean" in markdown
     assert "| 2 | 1 | 1 |" in markdown
+
+
+def test_fields_block_reports_each_field_and_optional_metrics(monkeypatch):
+    rows = [row("local", "text", "a", True), row("local", "text", "b", False)]
+    for item in rows:
+        item.update(fields_correct={"doc_no": True, "total": True, "issued_on": True, "items": True, "note": item["correct"], "label": True}, fields_expected_present={"note": True}, fields_predicted_present={"note": True}, schema_valid=True)
+    monkeypatch.setattr(report, "load_rows", lambda pattern: rows)
+    markdown = report.block_fields({})
+    assert "doc_no" in markdown and "note" in markdown and "P=1.00; R=1.00" in markdown
