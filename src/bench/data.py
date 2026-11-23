@@ -60,6 +60,7 @@ FIELDS = (
     "output_raw", "parsed", "schema_valid", "correct", "finish_reason",
     "fields_correct",
     "fields_expected_present", "fields_predicted_present",
+    "verify", "repair_attempted",
     "input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens",
     "latency_ms", "attempt", "concurrency", "error_type", "error",
 )

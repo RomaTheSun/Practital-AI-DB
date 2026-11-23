@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from bench import agent_loop, clients, data, media, models, prompts, schema, score
 from bench.fields import field_matches
 from bench.schema_fields import DocFields
+from bench import verify
 
 RETRYABLE = {"rate_limit", "server", "timeout"}
 
@@ -105,6 +106,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--channel", choices=("text", "clean", "scan"))
     parser.add_argument("--mode", choices=["A", "B"], help="зарезервовано для кроку 04")
     parser.add_argument("--tools", help="зарезервовано для кроку 05")
+    parser.add_argument("--verify", action="store_true")
     parser.add_argument("--out")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--max-rpm", type=float)
@@ -276,6 +278,19 @@ def main(argv: list[str] | None = None) -> None:
                 )
             else:
                 fill_turn(row, example, result, args.mode)
+                if args.verify and example.fields is not None and isinstance(row["parsed"], dict):
+                    violations = verify.verify(row["parsed"])
+                    row["verify"] = [item.code for item in violations]
+                    if violations:
+                        repaired, repair_error = with_retries(
+                            lambda: clients.chat(spec.alias, verify.repair_messages(row["parsed"], violations), schema=DocFields),
+                            attempts=1,
+                        )
+                        row["repair_attempted"] = True
+                        if repair_error is None:
+                            fill_turn(row, example, repaired, "B")
+                        else:
+                            row.update(error_type=repair_error[0], error=repair_error[1])
         data.append_row(out, row)
         attempts[example.id] += 1
         print(f"  {example.id}: {row['error_type'] or ('правильно' if row['correct'] else 'хибно')}")
