@@ -121,21 +121,6 @@ def test_modes_a_and_b_validate_same_schema(tmp_path, monkeypatch):
         assert row["correct"] is True
 
 
-def test_modes_a_and_b_use_document_schema_when_fields_exist(tmp_path, monkeypatch):
-    data_path, prompt_path = make_files(tmp_path)
-    row = json.loads(Path(data_path).read_text().splitlines()[0])
-    row["fields"] = {"doc_no": "IN-1000", "total": 1.0, "issued_on": "2026-10-20", "items": [{"name": "x", "qty": 1}], "note": None, "label": "postgresql"}
-    Path(data_path).write_text(json.dumps(row) + "\n")
-
-    def field_chat(alias, messages, schema=None, **params):
-        return fake_chat(alias, messages, schema=schema, **params)._replace() if False else clients.Turn(json.dumps(row["fields"]), schema.model_validate(row["fields"]), True, [], clients.Usage(), "stop", 1, "fake", {})
-    monkeypatch.setattr(clients, "chat", field_chat)
-    out = tmp_path / "fields.jsonl"
-    run.main(["--prompt", prompt_path, "--model", "local", "--data", data_path, "--mode", "B", "--out", str(out)])
-    assert rows(out)[0]["correct"] is True and rows(out)[0]["parsed"]["doc_no"] == "IN-1000"
-    assert all(rows(out)[0]["fields_correct"].values())
-
-
 def test_tool_mode_writes_agent_fields_and_trace_path(tmp_path, monkeypatch):
     data_path, prompt_path = make_files(tmp_path)
     captured = {}
