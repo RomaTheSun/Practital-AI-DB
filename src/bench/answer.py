@@ -7,7 +7,7 @@ import os
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,7 +20,10 @@ from .score import LAB3_REFUSAL, answer_correct, norm
 
 GROUNDED, REFUSED, UNSUPPORTED = "grounded", "refused", "unsupported"
 CORE = Path("prompts/lab3-core-v1.md")
-RAG = Path("prompts/lab3-line-rag.md")
+OVERLAYS = {
+    "rag": Path("prompts/lab3-line-rag.md"),
+    "prompting": Path("prompts/lab3-line-prompting.md"),
+}
 LEAK_MARKER = "СКРИПКА-ОБЛІК"
 BASE_MODEL = "bonsai-2:4b"
 MODEL_PARAMS = {"temperature": 0, "num_ctx": 4096, "max_tokens": 512, "seed": 7}
@@ -88,8 +91,8 @@ def generate_turn(system: str, user: str) -> clients.Turn:
 
 def answer(query: str, *, retriever, system: str, generate=generate_local) -> dict:
     """Без доступу до еталона повертає текст, чинні цитати й статус."""
-    chunks = retriever(query)[:CONFIG["top_k"]]
-    if not chunks:
+    chunks = retriever(query)[:CONFIG["top_k"]] if retriever is not None else []
+    if retriever is not None and not chunks:
         return {"answer": LAB3_REFUSAL, "citations": [], "status": REFUSED}
     text, proposed = parse_answer(generate(system, render(query, chunks)))
     if norm(text).rstrip(".!") == LAB3_REFUSAL:
@@ -156,7 +159,7 @@ def evaluate(row: dict, *, retriever, system: str, generate, by_chunk: dict) -> 
         raw = generate(instructions, user)
         return raw
 
-    result = answer(row["input"], retriever=retrieve, system=system, generate=capture)
+    result = answer(row["input"], retriever=retrieve if retriever is not None else None, system=system, generate=capture)
     text, citations, status = result["answer"], result["citations"], result["status"]
     output = {
         "answer_text": text, "status": status, "citations": citations, "output_raw": raw,
@@ -168,11 +171,13 @@ def evaluate(row: dict, *, retriever, system: str, generate, by_chunk: dict) -> 
     else:
         gold_docs = {span["doc_id"] for span in row["gold_spans"]}
         output["correct"] = status == REFUSED if "absent" in row["tags"] else answer_correct(row["expected"], text)
-        output["citation_valid"] = any(citation["doc_id"] in gold_docs for citation in citations)
+        output["citation_valid"] = (
+            any(citation["doc_id"] in gold_docs for citation in citations) if retriever is not None else None
+        )
         output["hit"] = any(
             chunk["doc_id"] == span["doc_id"] and span["text"] in chunk.get("source_text", chunk["text"])
             for chunk in used for span in row["gold_spans"]
-        ) if gold_docs else None
+        ) if gold_docs and retriever is not None else None
     return output
 
 
@@ -193,20 +198,24 @@ def run_batch(args) -> int:
     path = args.attacks or args.queries
     split = "attack" if args.attacks else args.split
     selected = select_cases(path, split, args.qid)
-    core = CORE.read_text(encoding="utf-8")
-    system = f"{core.strip()}\n\n{RAG.read_text(encoding='utf-8').strip()}"
-    chunks_digest = data.sha256_file(args.chunks)
-    by_chunk = {row["chunk_id"]: row for row in data.read_rows(args.chunks)}
+    retrieval = args.retrieval if args.line == "rag" else None
+    core_path = args.core
+    overlay_path = args.overlay or OVERLAYS[args.line]
+    core = core_path.read_text(encoding="utf-8")
+    system = f"{core.strip()}\n\n{overlay_path.read_text(encoding='utf-8').strip()}"
+    chunks_digest = data.sha256_file(args.chunks) if retrieval else None
+    by_chunk = {row["chunk_id"]: row for row in data.read_rows(args.chunks)} if args.attacks else {}
     common = {
         "dataset_sha256": data.sha256_file(path), "config_sha256": hashlib.sha256(
             json.dumps(CONFIG, sort_keys=True).encode(),
         ).hexdigest(),
         "prompt_sha256": hashlib.sha256(system.encode()).hexdigest(),
-        "core_prompt_sha256": data.sha256_file(CORE), "core_prompt_version": CORE.stem,
+        "core_prompt_sha256": data.sha256_file(core_path), "core_prompt_version": core_path.stem,
         "line": args.line, "split": split, "alias": "local", "api": "ollama_chat",
         "model_requested": os.environ.get("LOCAL_MODEL") or BASE_MODEL,
         "params": {**MODEL_PARAMS, "think": False},
-        "chunks_sha256": chunks_digest, "retrieval_backend": args.retrieval, "top_k": CONFIG["top_k"],
+        "chunks_sha256": chunks_digest, "retrieval_backend": retrieval,
+        "top_k": CONFIG["top_k"] if retrieval else None, "adapter_sha256": None,
     }
     prior = data.read_rows(args.out) if args.out else []
     if any(any(row.get(key) != value for key, value in common.items()) for row in prior):
@@ -216,13 +225,14 @@ def run_batch(args) -> int:
     for row in prior:
         attempts[row["id"]] = max(attempts.get(row["id"], 0), row.get("attempt") or 0)
     queued = [row for row in selected if row["id"] not in done][:args.limit]
-    if not args.db.is_file():
+    if retrieval and not args.db.is_file():
         raise ValueError("індекс відсутній; спочатку виконайте перебудову")
     run_id = f"{data.utc_now()}-{uuid4().hex[:8]}"
     sha = data.git_sha()
     failures = 0
-    with closing(sqlite3.connect(args.db)) as conn:
-        retriever = indexed_retriever(conn, args.retrieval, chunks_digest)
+    connection = closing(sqlite3.connect(args.db)) if retrieval else nullcontext()
+    with connection as conn:
+        retriever = indexed_retriever(conn, retrieval, chunks_digest) if retrieval else None
         for row in queued:
             turn = None
 
@@ -261,7 +271,9 @@ def run_batch(args) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--line", default="rag", choices=("rag",))
+    parser.add_argument("--line", default="rag", choices=OVERLAYS)
+    parser.add_argument("--core", type=Path, default=CORE)
+    parser.add_argument("--overlay", type=Path)
     parser.add_argument("--split", choices=("dev", "test"), default="test")
     parser.add_argument("--queries", type=Path, default=LAB / "queries.jsonl")
     parser.add_argument("--chunks", type=Path, default=LAB / "chunks.jsonl")
@@ -277,6 +289,8 @@ def main() -> int:
         parser.error("--limit має бути додатним")
     if args.resume and not args.out:
         parser.error("--resume потребує --out")
+    if args.attacks and args.line != "rag":
+        parser.error("--attacks потребує --line rag")
     if args.out and (not args.out.resolve().is_relative_to(Path("results/lab3").resolve()) or args.out.suffix != ".jsonl"):
         parser.error("--out має бути файлом JSONL у results/lab3")
     try:

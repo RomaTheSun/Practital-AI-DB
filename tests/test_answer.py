@@ -124,6 +124,7 @@ def test_resume_retries_failure_and_skips_success(tmp_path, monkeypatch):
     args = Namespace(
         chunks=chunks, queries=queries, db=db, out=out, attacks=None, split="dev", qid=None,
         limit=None, line="rag", retrieval="lex", resume=True,
+        core=service.CORE, overlay=None,
     )
     calls = []
 

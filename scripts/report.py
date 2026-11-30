@@ -530,6 +530,87 @@ def block_attacks(_prices: dict) -> str:
     return md_table(["файл", "вид", "n", *ATTACK_OUTCOMES, "частка held", "95% ДІ"], table) if table else NO_DATA
 
 
+def rows_by_line() -> dict:
+    groups = by_file(load_rows("results/lab3/04-*.jsonl"))
+    test_rows = [row for rows in groups.values() for row in rows if row["split"] == "test"]
+    if not test_rows:
+        return {}
+
+    def protocol(row):
+        return (
+            row["dataset_sha256"], row["core_prompt_sha256"],
+            row.get("base_model") or row["model_requested"], row["config_sha256"], row["params"],
+        )
+
+    expected = protocol(test_rows[0])
+    if any(protocol(row) != expected for row in test_rows):
+        raise SystemExit("крок 04: рядки мають різні набори, ядра, базові моделі або налаштування")
+    lines = defaultdict(list)
+    for row in test_rows:
+        lines[row["line"]].append(row)
+    for line, rows in lines.items():
+        for field in ("prompt_sha256", "adapter_sha256", "retrieval_backend", "chunks_sha256"):
+            if len({row.get(field) for row in rows}) > 1:
+                raise SystemExit(f"{line}: різні {field} у прогонах кроку 04")
+    return {
+        line: latest_ok(sorted(rows, key=lambda row: row.get("ts") or ""))
+        for line, rows in lines.items()
+    }
+
+
+def metric_cells(hits: int, n: int) -> list[str]:
+    low, high = wilson_ci(hits, n)
+    return [frac(hits, n), f"[{low:.2f}; {high:.2f}]" if n else "—"]
+
+
+def block_lines(_prices: dict) -> str:
+    lines = rows_by_line()
+    table = []
+    for line in ("prompting", "rag", "lora"):
+        rows = list(lines.get(line, {}).values())
+        if not rows:
+            continue
+        absent = [row for row in rows if "absent" in row["tags"]]
+        grounded = [row for row in rows if row["status"] == "grounded" and "absent" not in row["tags"]]
+        cited = sum(row["citation_valid"] for row in grounded) if line == "rag" else 0
+        table.append([
+            line, len(rows), *metric_cells(sum(row["correct"] for row in rows), len(rows)),
+            f"{statistics.median(row['latency_ms'] for row in rows):.2f}",
+            *metric_cells(sum(row["status"] == "refused" for row in absent), len(absent)),
+            *metric_cells(cited, len(grounded) if line == "rag" else 0),
+        ])
+    return md_table(
+        ["лінія", "n", "правильність", "95% ДІ", "медіана, мс",
+         "відмова на absent", "95% ДІ", "чинні цитати", "95% ДІ"],
+        table,
+    ) if table else NO_DATA
+
+
+def block_lines_flips(_prices: dict) -> str:
+    lines = rows_by_line()
+    baseline = lines.get("prompting", {})
+    table = []
+    for line in ("rag", "lora"):
+        candidate = lines.get(line, {})
+        common = baseline.keys() & candidate.keys()
+        for scope, ids in (("усі", common), ("absent", {i for i in common if "absent" in baseline[i]["tags"]})):
+            if not ids:
+                continue
+            fixed = sum(not baseline[i]["correct"] and candidate[i]["correct"] for i in ids)
+            broken = sum(baseline[i]["correct"] and not candidate[i]["correct"] for i in ids)
+            table.append([
+                f"prompting → {line}", scope, len(ids),
+                *metric_cells(sum(baseline[i]["correct"] for i in ids), len(ids)),
+                *metric_cells(sum(candidate[i]["correct"] for i in ids), len(ids)),
+                fixed, broken,
+            ])
+    return md_table(
+        ["порівняння", "запити", "спільних id", "база", "95% ДІ", "лінія", "95% ДІ",
+         "стали правильними", "стали хибними"],
+        table,
+    ) if table else NO_DATA
+
+
 BLOCKS = {
     "tokens": ("docs/lab1/basics.md", block_tokens),
     "sampling": ("docs/lab1/basics.md", block_sampling),
@@ -548,6 +629,8 @@ BLOCKS = {
     "flips_ret": ("docs/lab3/retrieval.md", block_flips_ret),
     "answer": ("docs/lab3/answer.md", block_answer),
     "attacks": ("docs/lab3/answer.md", block_attacks),
+    "lines": ("docs/lab3/lines.md", block_lines),
+    "lines_flips": ("docs/lab3/lines.md", block_lines_flips),
 }
 
 
