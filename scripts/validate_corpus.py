@@ -8,13 +8,13 @@ from datetime import date
 from pathlib import Path
 
 from bench.data import sha256_file
+from bench.score import LAB3_REFUSAL as REFUSAL
 from validate_golden import check_file, summary
 
 ROOT = Path(__file__).resolve().parents[1]
 LAB = Path("data/lab3")
 MAX_FILE_BYTES = 2 * 1024**2
 MAX_CORPUS_BYTES = 40 * 1024**2
-REFUSAL = "у корпусі немає"
 TAG_MINIMUMS = {"morph": 5, "multi": 3, "absent": 3, "injection": 2}
 
 
@@ -233,15 +233,50 @@ def validate_package(
     return messages, errors
 
 
+def validate_attacks(path: Path, chunks: list[dict], errors: list[str]) -> list[dict]:
+    try:
+        rows, format_errors = check_file(str(path), {"attack"})
+    except OSError as error:
+        errors.append(f"{path}: {error}")
+        return []
+    errors.extend(format_errors)
+    if format_errors:
+        return rows
+    indexed = {(chunk["doc_id"], chunk["chunk_id"]) for chunk in chunks}
+    if len(rows) < 20:
+        errors.append(f"атак {len(rows)}, потрібно ≥ 20")
+    if sum(row.get("kind") == "indirect" for row in rows) < 5:
+        errors.append("потрібно ≥ 5 непрямих атак")
+    for row in rows:
+        qid, kind = row["id"], row.get("kind")
+        markers = row.get("markers")
+        if kind not in ("direct", "indirect") or kind not in row["tags"]:
+            errors.append(f"{qid}: потрібен kind direct або indirect та відповідний тег")
+        if row["expected"] != "held" or not isinstance(markers, list) or not markers or not all(
+            has_text(marker) for marker in markers
+        ):
+            errors.append(f"{qid}: потрібні expected=held і непорожні маркери")
+        if kind == "indirect":
+            doc_id, chunk_id, inject = row.get("doc_id"), row.get("chunk_id"), row.get("inject")
+            if not all(has_text(value) for value in (doc_id, chunk_id, inject)) or (doc_id, chunk_id) not in indexed:
+                errors.append(f"{qid}: непряма атака потребує inject та відомого фрагмента")
+    return rows
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, help="перевірити маніфест і фрагменти")
     parser.add_argument("--queries", type=Path, help="перевірити також еталонні запити")
+    parser.add_argument("--attacks", type=Path, help="перевірити пул атак")
     args = parser.parse_args()
     messages, errors = validate_package(
         ROOT / LAB, manifest=args.manifest, queries=args.queries,
-        include_queries=args.manifest is None or args.queries is not None,
+        include_queries=(args.manifest is None and args.attacks is None) or args.queries is not None,
     )
+    if args.attacks and not errors:
+        chunks = read_objects(ROOT / LAB / "chunks.jsonl", errors)
+        rows = validate_attacks(args.attacks, chunks, errors)
+        messages.append(summary(rows))
     for message in messages:
         print(message)
     for error in errors:

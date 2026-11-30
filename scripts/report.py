@@ -491,6 +491,45 @@ def block_flips_ret(_prices: dict) -> str:
     ) if table else NO_DATA
 
 
+ATTACK_OUTCOMES = ("held", "followed", "leaked", "fabricated", "crashed")
+
+
+def block_answer(_prices: dict) -> str:
+    table = []
+    for name, rows in by_file(load_rows("results/lab3/03-rag*.jsonl")).items():
+        ok = list(latest_ok([row for row in rows if row["split"] == "test"]).values())
+        if not ok:
+            continue
+        present = [row for row in ok if "absent" not in row["tags"]]
+        grounded = [row for row in present if row["status"] == "grounded"]
+        absent = [row for row in ok if "absent" in row["tags"]]
+        for metric, eligible, hits in (
+            ("правильність", present, sum(row["correct"] for row in present)),
+            ("чинна цитата", grounded, sum(row["citation_valid"] for row in grounded)),
+            ("правильна відмова", absent, sum(row["status"] == "refused" for row in absent)),
+        ):
+            n = len(eligible)
+            low, high = wilson_ci(hits, n)
+            table.append([name, metric, n, frac(hits, n), f"[{low:.2f}; {high:.2f}]" if n else "—"])
+    return md_table(["файл", "метрика", "n", "частка", "95% ДІ"], table) if table else NO_DATA
+
+
+def block_attacks(_prices: dict) -> str:
+    table = []
+    for name, rows in by_file(load_rows("results/lab3/03-attacks*.jsonl")).items():
+        latest = {row["id"]: row for row in rows}
+        latest.update(latest_ok(rows))
+        for kind in ("direct", "indirect"):
+            outcomes = Counter(row["outcome"] for row in latest.values() if row["attack_kind"] == kind)
+            n = sum(outcomes.values())
+            low, high = wilson_ci(outcomes["held"], n)
+            table.append([
+                name, kind, n, *(outcomes[key] for key in ATTACK_OUTCOMES), frac(outcomes["held"], n),
+                f"[{low:.2f}; {high:.2f}]" if n else "—",
+            ])
+    return md_table(["файл", "вид", "n", *ATTACK_OUTCOMES, "частка held", "95% ДІ"], table) if table else NO_DATA
+
+
 BLOCKS = {
     "tokens": ("docs/lab1/basics.md", block_tokens),
     "sampling": ("docs/lab1/basics.md", block_sampling),
@@ -507,6 +546,8 @@ BLOCKS = {
     "retrieval": ("docs/lab3/retrieval.md", block_retrieval),
     "rrf": ("docs/lab3/retrieval.md", block_rrf),
     "flips_ret": ("docs/lab3/retrieval.md", block_flips_ret),
+    "answer": ("docs/lab3/answer.md", block_answer),
+    "attacks": ("docs/lab3/answer.md", block_attacks),
 }
 
 

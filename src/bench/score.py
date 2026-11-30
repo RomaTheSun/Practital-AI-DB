@@ -8,12 +8,19 @@ from decimal import Decimal, InvalidOperation
 
 LABELS = ("postgresql", "mongodb", "redis", "neo4j")
 LABEL_PATTERN = re.compile(r"(?<!\w)(postgresql|mongodb|redis|neo4j)(?!\w)")
+LAB3_REFUSAL = "у корпусі немає"
 
 
 def norm(s: str) -> str:
     """NFC, уніфікація апострофів, стискання пробілів і casefold."""
     s = unicodedata.normalize("NFC", s).replace("’", "'").replace("ʼ", "'")
     return " ".join(s.split()).casefold()
+
+
+def answer_correct(expected: str, text: str) -> bool:
+    first, _, _ = text.strip().partition("\n")
+    normalized = norm(expected)
+    return bool(normalized) and normalized in norm(first)
 
 
 def norm_number(value: object) -> Decimal | None:
