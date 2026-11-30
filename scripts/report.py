@@ -378,6 +378,119 @@ def block_fields(_prices: dict) -> str:
     return md_table(["поле", "n", "точність", "95% ДІ", "для optional"], table) + "\n\n" + md_table(["точний збіг", "валідні", "валідно, але хибно"], [[f"{exact}/{len(latest)}", f"{valid}/{len(latest)}", f"{valid_wrong}/{len(latest)}"]])
 
 
+def block_morph(_prices: dict) -> str:
+    rows = load_rows("results/lab3/01-morph*.jsonl")
+    measurements = {row["params"]["mode"]: row for row in rows if not row["error_type"]}
+    table = []
+    for mode in ("exact", "prefix", "trigram"):
+        if mode in measurements:
+            row = measurements[mode]
+            score = row["bm25"]
+            table.append([
+                mode, row["term"], row["matches"], ", ".join(row["forms"]),
+                f"{score:.8g}" if score is not None else "—", row["index_bytes"],
+            ])
+    return md_table(["режим", "запит", "фрагменти", "форми", "BM25", "байтів"], table) if table else NO_DATA
+
+
+def block_retrieval(_prices: dict) -> str:
+    rows = load_rows("results/lab3/01-*.jsonl")
+    groups = defaultdict(list)
+    for row in rows:
+        if row["mode"] == "retrieval":
+            settings = json.dumps(row["params"], sort_keys=True)
+            groups[row["_file"], row["split"], row["dataset_sha256"], settings].append(row)
+    table = []
+    for (name, split, digest, settings), group in sorted(groups.items()):
+        params = json.loads(settings)
+        ok = [row for row in latest_ok(group).values() if "absent" not in row["tags"]]
+        for scope, tag, metric in (("всі", None, "hit"), ("morph", "morph", "hit"),
+                                   ("multi: всі уривки", "multi", "all_spans")):
+            subset = [row for row in ok if tag is None or tag in row["tags"]]
+            n = len(subset)
+            hits = sum(row[metric] for row in subset)
+            low, high = wilson_ci(hits, n)
+            means = [f"{statistics.mean(row[key] for row in subset):.3f}" if n else "—"
+                     for key in ("recall", "reciprocal_rank", "ndcg10")]
+            table.append([
+                name, split, digest[:12], params["backend"], params["mode"] or params["embed_model"],
+                params["dim"] or "—", params["k"], scope, n, frac(hits, n), f"[{low:.2f}; {high:.2f}]" if n else "—",
+                *means, error_summary(group),
+            ])
+    return md_table(
+        ["файл", "split", "SHA набору", "пошук", "режим / модель", "dim", "k", "запити", "n", "hit", "95% ДІ",
+         "recall@k", "MRR", "nDCG@10", "помилки"], table,
+    ) if table else NO_DATA
+
+
+def retrieval_runs() -> dict:
+    runs = by_file(load_rows("results/lab3/02-*.jsonl"))
+    for name, rows in runs.items():
+        for field in ("config_sha256", "split"):
+            if len({row[field] for row in rows}) > 1:
+                raise SystemExit(f"{name}: різні {field} в одному файлі")
+    return runs
+
+
+def eligible_retrieval(rows: list[dict]) -> dict:
+    return {identifier: row for identifier, row in latest_ok(rows).items() if "absent" not in row["tags"]}
+
+
+def block_rrf(_prices: dict) -> str:
+    table = []
+    for name, rows in retrieval_runs().items():
+        params = rows[0]["params"]
+        ok = list(eligible_retrieval(rows).values())
+        hits, n = sum(row["hit"] for row in ok), len(ok)
+        low, high = wilson_ci(hits, n)
+        latency = f"{statistics.median(row['latency_ms'] for row in ok):.2f}" if ok else "—"
+        table.append([
+            name, rows[0]["split"], params["fuse"] or params["backend"], params["mode"] or "—",
+            params["k"], n, frac(hits, n), f"[{low:.2f}; {high:.2f}]" if n else "—", latency,
+        ])
+    return md_table(
+        ["файл", "split", "пошук", "FTS5", "k", "n", "hit@k", "95% ДІ", "медіана, мс"], table,
+    ) if table else NO_DATA
+
+
+def block_flips_ret(_prices: dict) -> str:
+    runs = retrieval_runs()
+    base_rows = runs.get("02-single-best.jsonl", [])
+    if not base_rows or base_rows[0]["split"] != "test":
+        return NO_DATA
+    baseline = eligible_retrieval(base_rows)
+    base = base_rows[0]
+    table = []
+    for name, rows in runs.items():
+        first = rows[0]
+        if first["split"] != "test" or first["params"]["fuse"] != "rrf":
+            continue
+        for field in ("dataset_sha256", "config_sha256"):
+            if first[field] != base[field]:
+                raise SystemExit(f"{name}: {field} відрізняється від одиночного прогону")
+        if any(first["params"][key] != base["params"][key] for key in ("k", "chunks_sha256")):
+            raise SystemExit(f"{name}: інший корпус або k у парному порівнянні")
+        hybrid = eligible_retrieval(rows)
+        common = baseline.keys() & hybrid.keys()
+        n = len(common)
+        if not n:
+            continue
+        found = sum(not baseline[i]["hit"] and hybrid[i]["hit"] for i in common)
+        lost = sum(baseline[i]["hit"] and not hybrid[i]["hit"] for i in common)
+        base_hits = sum(baseline[i]["hit"] for i in common)
+        hybrid_hits = sum(hybrid[i]["hit"] for i in common)
+        base_low, base_high = wilson_ci(base_hits, n)
+        low, high = wilson_ci(hybrid_hits, n)
+        table.append([
+            name, n, frac(base_hits, n), f"[{base_low:.2f}; {base_high:.2f}]", frac(hybrid_hits, n),
+            f"[{low:.2f}; {high:.2f}]", found, lost,
+        ])
+    return md_table(
+        ["гібрид", "спільних id", "hit одиночного", "95% ДІ одиночного", "hit RRF", "95% ДІ RRF",
+         "стали знайденими", "стали втраченими"], table,
+    ) if table else NO_DATA
+
+
 BLOCKS = {
     "tokens": ("docs/lab1/basics.md", block_tokens),
     "sampling": ("docs/lab1/basics.md", block_sampling),
@@ -390,6 +503,10 @@ BLOCKS = {
     "modality": ("docs/lab2/modality.md", block_modality),
     "mod_flips": ("docs/lab2/modality.md", block_mod_flips),
     "fields": ("docs/lab2/fields.md", block_fields),
+    "morph": ("docs/lab3/retrieval.md", block_morph),
+    "retrieval": ("docs/lab3/retrieval.md", block_retrieval),
+    "rrf": ("docs/lab3/retrieval.md", block_rrf),
+    "flips_ret": ("docs/lab3/retrieval.md", block_flips_ret),
 }
 
 
