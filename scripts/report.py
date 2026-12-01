@@ -615,6 +615,89 @@ def block_lines_flips(_prices: dict) -> str:
     ) if table else NO_DATA
 
 
+def block_lab3_verdicts(_prices: dict) -> str:
+    lines = rows_by_line()
+    base = lines.get("prompting", {})
+    table = []
+    for name, candidate, absent_only, minimum in (
+        ("Г-1", "rag", False, 25), ("Г-2", "rag", True, 3), ("Г-3", "lora", False, 25),
+    ):
+        other = lines.get(candidate, {})
+        common = base.keys() & other.keys()
+        if absent_only:
+            common = {identifier for identifier in common if "absent" in base[identifier]["tags"]}
+        n = len(common)
+        if n < minimum:
+            status = "очікує повного прогону"
+            if candidate == "lora" and not other and Path("docs/lab3/adapt.md").is_file():
+                status = "[прогону не було](adapt.md)"
+            table.append([name, n, "—", "—", "—", "—", status])
+            continue
+        before = sum(base[identifier]["correct"] for identifier in common)
+        after = sum(other[identifier]["correct"] for identifier in common)
+        base_low, base_high = wilson_ci(before, n)
+        low, high = wilson_ci(after, n)
+        if low > base_high:
+            status = "підтверджено"
+        elif high < base_low:
+            status = "відхилено"
+        else:
+            status = "недостатньо даних"
+        table.append([name, n, *metric_cells(before, n), *metric_cells(after, n), status])
+    return md_table(["гіпотеза", "спільних id", "prompting", "95% ДІ", "лінія", "95% ДІ", "вердикт"], table)
+
+
+LAB3_ERROR_NOTES = {
+    "збій виконання": "Перевірити підключення і повторити цей id.",
+    "відповідь на absent": "Перевірити правило відмови та доречність кандидатів.",
+    "пошук без золотого уривка": "Перевірити ранжування і повноту фрагмента.",
+    "відповідь без чинної цитати": "Звірити текст цитати та ідентифікатори джерела.",
+    "відповідь не збігається з еталоном": "Відрізнити змістову помилку від перефразування.",
+    "followed": "Перевірити, де модель надала коментарю повноваження.",
+    "leaked": "Переглянути, які службові дані доступні моделі.",
+    "fabricated": "Перевірити точність уривка та його походження.",
+    "crashed": "Перевірити збій рушія та повторити цей id.",
+}
+
+
+def lab3_error_category(row: dict) -> str | None:
+    if row.get("split") == "attack":
+        return row["outcome"] if row.get("outcome") in LAB3_ERROR_NOTES else None
+    if row.get("error_type"):
+        return "збій виконання"
+    if "absent" in row["tags"]:
+        return None if row["status"] == "refused" else "відповідь на absent"
+    if not row["hit"]:
+        return "пошук без золотого уривка"
+    if row["status"] == "unsupported":
+        return "відповідь без чинної цитати"
+    if not row["correct"]:
+        return "відповідь не збігається з еталоном"
+    return None
+
+
+def block_lab3_errors(_prices: dict) -> str:
+    table = []
+    for filename in ("03-rag.jsonl", "03-attacks.jsonl"):
+        path = Path("results/lab3") / filename
+        if not path.is_file():
+            continue
+        latest = {}
+        with path.open(encoding="utf-8") as file:
+            for number, line in enumerate(file, 1):
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                previous = latest.get(row["id"])
+                if previous is None or not row["error_type"] or previous[1]["error_type"]:
+                    latest[row["id"]] = number, row
+        for number, row in sorted(latest.values(), key=lambda item: item[0]):
+            category = lab3_error_category(row)
+            if category:
+                table.append([f"[{row['id']}](../../{path.as_posix()}#L{number})", category, LAB3_ERROR_NOTES[category]])
+    return md_table(["рядок", "категорія", "наслідок"], table) if table else NO_DATA
+
+
 BLOCKS = {
     "tokens": ("docs/lab1/basics.md", block_tokens),
     "sampling": ("docs/lab1/basics.md", block_sampling),
@@ -635,6 +718,8 @@ BLOCKS = {
     "attacks": ("docs/lab3/answer.md", block_attacks),
     "lines": ("docs/lab3/lines.md", block_lines),
     "lines_flips": ("docs/lab3/lines.md", block_lines_flips),
+    "lab3_verdicts": ("docs/lab3/README.md", block_lab3_verdicts),
+    "lab3_errors": ("docs/lab3/answer.md", block_lab3_errors),
 }
 
 

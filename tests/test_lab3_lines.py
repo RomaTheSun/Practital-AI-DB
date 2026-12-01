@@ -83,3 +83,17 @@ def test_line_report_checks_protocol_and_pairs_absent(monkeypatch):
     rows[-1]["core_prompt_sha256"] = "changed"
     with pytest.raises(SystemExit, match="різні набори, ядра"):
         report.block_lines_flips({})
+
+
+def test_final_verdict_uses_common_cases_and_spots_overlap(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import report
+
+    baseline = {str(i): {"tags": ["absent"] if i < 3 else [], "correct": False} for i in range(25)}
+    rag = {identifier: {**row, "correct": True} for identifier, row in baseline.items()}
+    rag["extra"] = {"correct": True}
+    monkeypatch.setattr(report, "rows_by_line", lambda: {"prompting": baseline, "rag": rag})
+    text = report.block_lab3_verdicts({})
+    lines = {line.split("|")[1].strip(): line for line in text.splitlines() if line.startswith("| Г-")}
+    assert "| 25 | 0/25 |" in lines["Г-1"] and "підтверджено" in lines["Г-1"]
+    assert "| 3 | 0/3 |" in lines["Г-2"] and "недостатньо даних" in lines["Г-2"]

@@ -1,6 +1,5 @@
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -90,9 +89,8 @@ def test_generated_corpus_can_be_measured_without_double_counting(tmp_path, monk
         return 7 + (500 if "\n\n# " in text else 100 if text else 0)
 
     monkeypatch.setattr(count_corpus, "prompt_tokens", count)
-    monkeypatch.setattr(count_corpus.models, "get", lambda alias: SimpleNamespace(
-        model="fake", base_url=count_corpus.LOCAL_URL,
-    ))
+    monkeypatch.setenv("LOCAL_MODEL", "fake")
+    monkeypatch.setenv("LOCAL_BASE_URL", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(count_corpus.subprocess, "run", lambda command, **kwargs: calls.append(command))
     count_corpus.measure(package)
 

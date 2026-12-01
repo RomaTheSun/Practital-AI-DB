@@ -77,7 +77,7 @@ UV_CACHE_DIR=/tmp/uv-cache-practical-ai uv run --offline --locked python scripts
 Після генерації корпусу запустіть локальний сервер Ollama й виконайте:
 
 ```sh
-LOCAL_MODEL=qwen3:4b LOCAL_BASE_URL=http://127.0.0.1:11434/v1 LOCAL_NUM_CTX=16384 UV_CACHE_DIR=/tmp/uv-cache-practical-ai uv run --offline --locked python scripts/count_corpus.py
+LOCAL_MODEL=bonsai-2:4b LOCAL_BASE_URL=http://127.0.0.1:11434/v1 UV_CACHE_DIR=/tmp/uv-cache-practical-ai uv run --offline --locked python scripts/count_corpus.py
 ```
 
 Скрипт друкує оцінку кількості токенів корпусу, фактичну відповідь сервера
@@ -87,9 +87,12 @@ LOCAL_MODEL=qwen3:4b LOCAL_BASE_URL=http://127.0.0.1:11434/v1 LOCAL_NUM_CTX=1638
 Контекст береться зі стовпця `CONTEXT` завантаженої моделі. Якщо числа
 показують, що корпус уміщується, цей висновок також фіксується.
 
+Тимчасовий пакет виміряно на `bonsai-2:4b`: 4617 токенів проти вікна
+4096. Повний пакет відхилено рушієм. [Вимір і дослівна помилка](env.md#чи-потрібен-пошук)
+
 ## Стан кроку 00
 
 Валідація тимчасового пакета пройшла. Отримано 20 документів, 20 фрагментів
 та 33 запити (8 dev і 25 test). Теги: 5 `morph`, 3 `multi`, 3 `absent`
 і 2 `injection`. Відкриті завдання — перегляд джерел власником, встановлення
-пакета в репозиторій, локальний вимір і реєстрація в таблиці групи.
+пакета в репозиторій і реєстрація в таблиці групи.
