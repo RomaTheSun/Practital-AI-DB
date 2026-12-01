@@ -569,6 +569,10 @@ def block_lines(_prices: dict) -> str:
     for line in ("prompting", "rag", "lora"):
         rows = list(lines.get(line, {}).values())
         if not rows:
+            if line == "lora" and Path("docs/lab3/adapt.md").is_file():
+                table.append([
+                    line, 0, "[виміряна відмова](adapt.md)", "—", "—", "—", "—", "—", "—",
+                ])
             continue
         absent = [row for row in rows if "absent" in row["tags"]]
         grounded = [row for row in rows if row["status"] == "grounded" and "absent" not in row["tags"]]
