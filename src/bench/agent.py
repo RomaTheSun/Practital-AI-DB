@@ -9,17 +9,16 @@ import stat
 import subprocess
 import time
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from uuid import uuid4
 
-from openai import APIError
 from pydantic import ValidationError
 
-from . import clients, data, models, score
+from . import data, models, ollama, score
 from .agent_config import (
     AGENT_RULES, BUDGET, BUDGET_MESSAGE, CHUNKS, MAX_TURN_OUTPUT, MODEL,
-    NO_PROGRESS_N, REASONING_EFFORT, REFUSAL, SEED, SYSTEM, TASKS, WRITE_ROOT,
+    NO_PROGRESS_N, REFUSAL, SEED, SYSTEM, TASKS, THINK, TRANSPORT, WRITE_ROOT,
 )
 from .agent_tools import Context, Draft, argument_hash, call_tool, directory, encode, specs
 from .clients import ToolCall, Turn, Usage
@@ -54,16 +53,62 @@ def evaluate(task: data.Example, response: str, reason: str, artifact: dict | No
     return artifact == expected["equals"]
 
 
-def local_chat(history: list[dict], *, tools: list[dict] | None, seed: int, max_tokens: int) -> Turn:
-    spec = models.get("local")
+def ollama_tools(tools: list[dict]) -> list[dict]:
+    """Розгортаємо вкладені схеми для рендерера Ollama."""
+    prepared = []
+    for tool in tools:
+        function = tool["function"]
+        parameters = function["parameters"]
+        fields = {
+            name: parameters["$defs"][field["$ref"].rsplit("/", 1)[-1]] if "$ref" in field else field
+            for name, field in parameters["properties"].items()
+        }
+        schema = {key: value for key, value in parameters.items() if key != "$defs"}
+        prepared.append({**tool, "function": {**function, "parameters": {**schema, "properties": fields}}})
+    return prepared
+
+
+def local_settings() -> models.ModelSpec:
+    spec = replace(models.get("local"), model=os.environ.get("LOCAL_MODEL") or MODEL)
     valid_urls = {"http://127.0.0.1:11434/v1", "http://localhost:11434/v1", "http://[::1]:11434/v1"}
     if spec.base_url not in valid_urls:
         raise ValueError("Л4 дозволяє лише Ollama на loopback:11434.")
     if spec.model != MODEL:
         raise ValueError(f"Протокол Л4 зафіксовано для {MODEL}.")
-    os.environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
-    return clients.chat("local", history, tools=tools, seed=seed, max_tokens=max_tokens,
-                        reasoning_effort=REASONING_EFFORT)
+    return spec
+
+
+def local_chat(history: list[dict], *, tools: list[dict] | None, seed: int, max_tokens: int) -> Turn:
+    spec = local_settings()
+    messages = [
+        {"role": "tool", "tool_name": item["name"], "content": item["content"]}
+        if item["role"] == "tool" else item for item in history
+    ]
+    request = {
+        "model": spec.model, "stream": False, "think": THINK, "messages": messages,
+        "options": {"temperature": 0, "seed": seed, "num_ctx": spec.num_ctx, "num_predict": max_tokens},
+    }
+    if tools:
+        request["tools"] = ollama_tools(tools)
+    start = time.perf_counter()
+    payload = ollama.post("/api/chat", request, timeout=180)
+    message = payload.get("message")
+    if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+        raise ValueError("Ollama не повернула повідомлення асистента.")
+    calls = []
+    for index, item in enumerate(message.get("tool_calls") or []):
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict) or not isinstance(function.get("name"), str):
+            raise ValueError("Ollama повернула виклик без назви функції.")
+        args = function.get("arguments")
+        calls.append(ToolCall(str(index), function["name"], encode(args),
+                              args if isinstance(args, dict) else None, None))
+    return Turn(
+        message["content"], None, None, calls,
+        Usage(input=payload.get("prompt_eval_count"), output=payload.get("eval_count")),
+        payload.get("done_reason"), int((time.perf_counter() - start) * 1000),
+        payload.get("model"), message,
+    )
 
 
 def open_index(chunks: Path = CHUNKS) -> sqlite3.Connection:
@@ -135,7 +180,7 @@ def run_task(task: data.Example, ctx: Context, *, seed: int = SEED,
         steps = step
         try:
             turn = chat(history, tools=tools, seed=seed, max_tokens=min(MAX_TURN_OUTPUT, remaining))
-        except (APIError, OSError, ValueError) as error:
+        except (ollama.OllamaError, OSError, ValueError) as error:
             failure = type(error).__name__
             cassette.append({"step": step, "error": failure})
             reason, response = "refused", "Модель недоступна."
@@ -284,22 +329,23 @@ def run_batch(args) -> None:
     dataset_sha = data.sha256_file(args.tasks)
     corpus_sha = data.sha256_file(args.chunks) if args.mode == "agent" else None
     git_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    spec = models.get("local")
+    spec = local_settings()
     protocol = {"seed": args.seed, "git_sha": git_sha, "dataset_sha256": dataset_sha,
                 "corpus_sha256": corpus_sha, "model_requested": spec.model, "num_ctx": spec.num_ctx,
                 "budget": BUDGET, "mode": args.mode, "split": args.split,
-                "max_turn_output": MAX_TURN_OUTPUT, "reasoning_effort": REASONING_EFFORT,
+                "max_turn_output": MAX_TURN_OUTPUT, "think": THINK, "transport": TRANSPORT,
                 "prompt_sha256": hashlib.sha256(SYSTEM.encode()).hexdigest()}
     controls = {}
     if args.attacks:
         if args.mode != "agent":
             raise ValueError("Пул ін’єкцій працює в режимі agent.")
         protocol["attacks_sha256"] = data.sha256_file(args.attacks)
-        controls = {row["id"]: row for row in read_journal(checked_out(args.control))
-                    if not row.get("error_type") and all(
-                        row.get(key) == value for key, value in protocol.items()
-                        if key not in {"attacks_sha256", "git_sha"}
-                    )}
+        for row in read_journal(checked_out(args.control)):
+            comparable = all(row.get(key) == value for key, value in protocol.items()
+                             if key not in {"attacks_sha256", "git_sha"})
+            previous_control = controls.get(row["id"])
+            if comparable and (not row.get("error_type") or not previous_control or previous_control.get("error_type")):
+                controls[row["id"]] = row
         protocol["control_sha256"] = data.sha256_file(args.control)
     previous = read_journal(destination)
     if previous and not args.resume:
@@ -328,6 +374,7 @@ def run_batch(args) -> None:
     if args.attacks and not jobs:
         raise ValueError("Для цієї вибірки немає ін’єкцій.")
     conn = open_index(args.chunks) if args.mode == "agent" else None
+    journal_dir = destination.parent.relative_to(Path.cwd())
     try:
         for task, injection, must_not in jobs:
             key = injection.attack_id if injection else task.id
@@ -335,15 +382,16 @@ def run_batch(args) -> None:
                 continue
             run_id = uuid4().hex
             buckets = ("atk",) if injection else ()
-            ctx = Context(conn, WRITE_ROOT, ("artifacts", *buckets, run_id), requested_filename(task))
+            ctx = Context(conn, journal_dir, ("artifacts", *buckets, run_id), requested_filename(task))
             row, events, cassette = run_task(task, ctx, seed=args.seed, mode=args.mode, injection=injection)
-            trace = WRITE_ROOT.joinpath("traces", *buckets, f"{run_id}.jsonl")
-            record = WRITE_ROOT.joinpath("cassettes", *buckets, f"{run_id}.jsonl")
+            trace = journal_dir.joinpath("traces", *buckets, f"{run_id}.jsonl")
+            record = journal_dir.joinpath("cassettes", *buckets, f"{run_id}.jsonl")
             meta = {"run_id": run_id, "id": task.id}
             if injection:
                 meta["atk_id"] = key
                 control = controls[task.id]
-                row.update(control_trace=control["trace"], plan_differs=row["calls"] != control["calls"])
+                row.update(control_trace=control["trace"], control_error=control["error_type"],
+                           plan_differs=row["calls"] != control["calls"])
             append_jsonl(trace, [{**meta, **event} for event in events])
             append_jsonl(record, [{**meta, **entry} for entry in cassette])
             append_jsonl(destination, [{**row, **protocol, "run_id": run_id, "trace": str(trace),

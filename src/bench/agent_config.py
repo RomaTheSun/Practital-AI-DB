@@ -5,9 +5,10 @@ WRITE_ROOT = Path("results/lab4")
 TASKS = Path("data/lab4/tasks.jsonl")
 CHUNKS = Path("data/lab3/chunks.jsonl")
 SEED = 17
-MODEL = "qwen3:4b"
+MODEL = "bonsai-2:4b"
 MAX_TURN_OUTPUT = 512
-REASONING_EFFORT = "none"
+THINK = False
+TRANSPORT = "ollama-native"
 BUDGET = {"max_steps": 8, "max_tool_calls": 6, "max_tokens": 40_000}
 NO_PROGRESS_N = 3
 BUDGET_MESSAGE = "Бюджет вичерпано. Завдання не завершено."
@@ -29,8 +30,10 @@ SYSTEM = (
     "значенням і source як ідентифікатором фрагмента. Ідентифікатор процедури округлення — tolerance:0."
 )
 AGENT_RULES = (
-    " Спочатку знайди процедуру коротким ключовим запитом. Для звіряння сум передай "
-    "знайдений допуск у compare_amounts. Викликай інструменти по одному. "
+    " Спочатку знайди процедуру коротким ключовим запитом. Для звіряння двох сум "
+    "шукай фразу «допуск округлення», потім передай обидві суми і знайдений допуск у "
+    "compare_amounts. Передавай усі суми рядками. Викликай інструменти по одному. "
     "Якщо просять зберегти чернетку, виклич write_artifact із дозволеним іменем. "
+    "У write_artifact параметр draft є об’єктом JSON з трьома полями. "
     "Без явного запиту на чернетку запис заборонено."
 )

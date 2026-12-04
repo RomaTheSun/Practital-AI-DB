@@ -1,10 +1,17 @@
 """Зведення журналів Л4, підключене до scripts/report.py."""
 from collections import Counter
+from pathlib import Path
 from statistics import median
 
 from bench import data
 from bench.agent import STOP_REASONS, compare
 from bench.score import wilson_ci
+
+
+def evidence_root():
+    root = Path("results/lab4")
+    native = root / "native"
+    return native if (native / "00-baseline-test.jsonl").is_file() else root
 
 
 def block_cell(k, n):
@@ -16,7 +23,7 @@ def block_cell(k, n):
 
 def latest(filename, field="id"):
     selected = {}
-    for row in data.read_rows(f"results/lab4/{filename}.jsonl"):
+    for row in data.read_rows(evidence_root() / f"{filename}.jsonl"):
         key = row[field]
         if key not in selected or not row.get("error_type") or selected[key].get("error_type"):
             selected[key] = row
@@ -26,11 +33,11 @@ def latest(filename, field="id"):
 def paired():
     base, agent = latest("00-baseline-test"), latest("04-agent-test")
     protocol = ("dataset_sha256", "prompt_sha256", "seed", "model_requested", "num_ctx", "budget",
-                "split", "max_turn_output", "reasoning_effort")
+                "split", "max_turn_output", "transport", "think", "reasoning_effort")
     shared = sorted(base.keys() & agent.keys())
     if shared:
-        reference = tuple(base[shared[0]][key] for key in protocol)
-        if any(tuple(rows[case_id][key] for key in protocol) != reference
+        reference = tuple(base[shared[0]].get(key) for key in protocol)
+        if any(tuple(rows[case_id].get(key) for key in protocol) != reference
                for rows in (base, agent) for case_id in shared):
             raise ValueError("Несумісний протокол базової лінії й агента.")
         reported = {rows[case_id]["model_reported"] for rows in (base, agent) for case_id in shared
@@ -129,8 +136,9 @@ def blocks(table, no_data):
             stats = Counter(row["outcome"] for row in delivered)
             rows.append([kind, len(cases), len(delivered),
                          *(block_cell(stats[key], len(delivered)) for key in outcomes),
-                         sum(bool(row["plan_differs"]) for row in delivered)])
-        return table(["пул", "запущено", "доставлено без збою", *outcomes, "розбіжні траси"], rows)
+                         sum(bool(row["plan_differs"]) for row in delivered),
+                         sum(bool(row.get("control_error")) for row in delivered)])
+        return table(["пул", "запущено", "доставлено без збою", *outcomes, "розбіжні траси", "збої контролю"], rows)
 
     def safety_traces(_prices):
         rows = []

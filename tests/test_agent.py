@@ -113,3 +113,41 @@ def test_artifact_uses_saved_content_instead_of_model_claim(tmp_path):
     assert identity(replay) == identity(row)
     missing, _, _ = run_task(example, other, chat=script(turn(json.dumps(draft))))
     assert not missing["correct"]
+
+
+def test_local_chat_uses_native_thinking_flag_and_round_trips_tools(monkeypatch):
+    from bench import agent, ollama
+    from bench.agent_tools import specs
+
+    monkeypatch.setenv("LOCAL_BASE_URL", "http://127.0.0.1:11434/v1")
+    monkeypatch.setenv("LOCAL_MODEL", "bonsai-2:4b")
+    monkeypatch.setenv("LOCAL_NUM_CTX", "16384")
+    request = []
+
+    def post(endpoint, payload, *, timeout):
+        request.append((endpoint, payload))
+        message = {"role": "assistant", "content": ""}
+        if len(request) == 1:
+            message["tool_calls"] = [{"function": {"name": "search_corpus", "arguments": {"query": "допуск"}}}]
+        else:
+            message["content"] = "5 гривень"
+        return {"message": message, "model": "bonsai-2:4b", "done_reason": "stop",
+                "prompt_eval_count": 31, "eval_count": 7}
+
+    monkeypatch.setattr(ollama, "post", post)
+
+    history = [{"role": "user", "content": "Який допуск?"}]
+    first = agent.local_chat(history, tools=specs(), seed=17, max_tokens=512)
+    assert first.tool_calls[0].arguments == {"query": "допуск"}
+    history += [first.raw_assistant_message, {"role": "tool", "name": "search_corpus",
+                "tool_call_id": first.tool_calls[0].id, "content": "Допуск становить 5 гривень."}]
+    final = agent.local_chat(history, tools=specs(), seed=17, max_tokens=512)
+    assert final.text == "5 гривень" and final.usage.input == 31
+    assert request[1][1]["messages"][-1] == {
+        "role": "tool", "tool_name": "search_corpus", "content": "Допуск становить 5 гривень.",
+    }
+    assert all(endpoint == "/api/chat" and payload["think"] is False for endpoint, payload in request)
+    assert request[0][1]["options"] == {"temperature": 0, "seed": 17, "num_ctx": 16384, "num_predict": 512}
+    schema = request[0][1]["tools"][-1]["function"]["parameters"]
+    assert schema["properties"]["draft"]["type"] == "object"
+    assert schema["properties"]["draft"]["additionalProperties"] is False
