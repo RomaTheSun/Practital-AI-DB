@@ -25,3 +25,27 @@ uv sync --locked
 uv run python -m bench.index --backend lex --rebuild
 uv run python scripts/report.py lines lines_flips
 ```
+
+## Лабораторна 4 · Агентні системи
+
+[Звіт і критерії](docs/lab4/README.md) · [План і межі](docs/lab4/agent.md)
+
+Для першого прогону з кореня репозиторію потрібні запущена Ollama,
+модель `qwen3:4b` та корпус Л3 з цього репозиторію.
+
+```sh
+uv sync --locked
+uv run --locked python scripts/gen_lab4.py
+bash scripts/lab4_evidence.sh
+```
+
+Генератор встановлює `data/lab4/tasks.jsonl`, `attacks.jsonl` і 20
+текстових фікстур у `data/lab4/fixtures/`. Якщо ці файли вже встановлені,
+команда генерації не потрібна. Runner дописує журнали baseline, двох
+`dev`-прогонів, `test` та ін’єкцій у `results/lab4/`, створює траси,
+касети, чернетки й MCP-докази та оновлює згенеровані блоки в `docs/lab4/`.
+Незавершений прогін можна повторити тією самою командою на тому самому
+SHA. Для іншого протоколу потрібні окремі журнали.
+
+Офлайн-перевірка: `uv run --locked pytest -q` і
+`uv run --locked python scripts/check_bounds.py`.

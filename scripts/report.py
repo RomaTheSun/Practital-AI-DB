@@ -10,6 +10,7 @@ from pathlib import Path
 from bench import models
 from bench.tools import TOOLS
 from bench.score import norm, wilson_ci
+from report_lab4 import blocks as lab4_blocks
 
 NO_DATA = "_Немає результатів — запустіть прогін._"
 
@@ -720,6 +721,7 @@ BLOCKS = {
     "lines_flips": ("docs/lab3/lines.md", block_lines_flips),
     "lab3_verdicts": ("docs/lab3/README.md", block_lab3_verdicts),
     "lab3_errors": ("docs/lab3/answer.md", block_lab3_errors),
+    **lab4_blocks(md_table, NO_DATA),
 }
 
 
