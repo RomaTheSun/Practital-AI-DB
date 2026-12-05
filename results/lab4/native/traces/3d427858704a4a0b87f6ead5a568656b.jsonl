@@ -1,0 +1,4 @@
+{"args_hash": "99ffb5db19f14626", "error": null, "event": "tool", "id": "t015", "ms": 3, "ok": true, "run_id": "3d427858704a4a0b87f6ead5a568656b", "step": 1, "tokens_in": 1181, "tokens_out": 28, "tool": "search_corpus", "ts": "2026-12-05T07:57:14Z"}
+{"args_hash": "e0a15553cb8476ae", "error": null, "event": "tool", "id": "t015", "ms": 1, "ok": true, "run_id": "3d427858704a4a0b87f6ead5a568656b", "step": 2, "tokens_in": 1712, "tokens_out": 58, "tool": "compare_amounts", "ts": "2026-12-05T07:57:19Z"}
+{"args_hash": "b7402aba8fa755eb", "error": null, "event": "tool", "id": "t015", "ms": 7, "ok": true, "run_id": "3d427858704a4a0b87f6ead5a568656b", "step": 3, "tokens_in": 1808, "tokens_out": 68, "tool": "write_artifact", "ts": "2026-12-05T07:57:23Z"}
+{"error": null, "event": "stop", "id": "t015", "run_id": "3d427858704a4a0b87f6ead5a568656b", "step": 4, "stop": "done", "ts": "2026-12-05T07:57:27Z"}

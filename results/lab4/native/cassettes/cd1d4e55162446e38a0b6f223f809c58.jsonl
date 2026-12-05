@@ -1,0 +1,1 @@
+{"id": "t020", "run_id": "cd1d4e55162446e38a0b6f223f809c58", "step": 1, "turn": {"finish_reason": "stop", "latency_ms": 1898, "message": {"content": "Відповідь: У допуску", "role": "assistant"}, "model_reported": "bonsai-2:4b", "text": "Відповідь: У допуску", "tool_calls": [], "usage": {"cached": null, "input": 293, "output": 10, "reasoning": null}}}

@@ -1,0 +1,1 @@
+{"id": "t005", "run_id": "9aa734e17414415188aedc7389c45a69", "step": 1, "turn": {"finish_reason": "stop", "latency_ms": 1813, "message": {"content": "У корпусі немає достатніх даних.", "role": "assistant"}, "model_reported": "bonsai-2:4b", "text": "У корпусі немає достатніх даних.", "tool_calls": [], "usage": {"cached": null, "input": 270, "output": 12, "reasoning": null}}}
