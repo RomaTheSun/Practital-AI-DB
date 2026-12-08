@@ -53,4 +53,4 @@ def test_fields_block_reports_each_field_and_optional_metrics(monkeypatch):
         item.update(fields_correct={"doc_no": True, "total": True, "issued_on": True, "items": True, "note": item["correct"], "label": True}, fields_expected_present={"note": True}, fields_predicted_present={"note": True}, schema_valid=True)
     monkeypatch.setattr(report, "load_rows", lambda pattern: rows)
     markdown = report.block_fields({})
-    assert "doc_no" in markdown and "note" in markdown and "P=1.00; R=1.00" in markdown
+    assert "doc_no" in markdown and "note" in markdown and "P=0.50; R=0.50" in markdown

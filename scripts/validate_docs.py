@@ -40,7 +40,7 @@ def validate_docs(path: str | Path) -> tuple[list[dict], list[str]]:
     path = Path(path)
     if not path.is_file():
         return [], [f"{path}: файла немає"]
-    if path.name == "synth.jsonl":
+    if path.name == "synth.jsonl" or path.name.startswith("synth-"):
         return validate_synth(path)
 
     rows, errors = check_file(str(path), {"dev", "test"})

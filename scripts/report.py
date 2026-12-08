@@ -354,9 +354,15 @@ def block_mod_flips(_prices: dict) -> str:
 
 def block_fields(_prices: dict) -> str:
     rows = [row for row in load_rows("results/lab2/04-*.jsonl") if row.get("error_type") is None]
-    latest = list(latest_ok(rows).values())
-    if not latest:
+    groups = defaultdict(list)
+    for row in rows:
+        groups[(row.get("alias", "—"), row.get("mode", "—"), row.get("dataset_sha256") or "невідомий")].append(row)
+    if not groups:
         return NO_DATA
+    return "\n\n".join(f"### {alias} · режим {mode} · набір {digest}\n\n" + fields_table(list(latest_ok(group).values())) for (alias, mode, digest), group in sorted(groups.items()))
+
+
+def fields_table(latest: list[dict]) -> str:
     names = ("doc_no", "total", "issued_on", "items", "note", "label")
     table = []
     for name in names:
@@ -366,7 +372,7 @@ def block_fields(_prices: dict) -> str:
         if name == "note":
             expected = [row.get("fields_expected_present", {}).get(name) is True for row in latest]
             predicted = [row.get("fields_predicted_present", {}).get(name) is True for row in latest]
-            tp = sum(e and p for e, p in zip(expected, predicted))
+            tp = sum(e and p and value is True for e, p, value in zip(expected, predicted, values))
             precision = tp / sum(predicted) if any(predicted) else 0.0
             recall = tp / sum(expected) if any(expected) else 0.0
             optional = f"P={precision:.2f}; R={recall:.2f}"

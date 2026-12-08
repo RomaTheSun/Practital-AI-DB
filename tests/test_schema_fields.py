@@ -32,3 +32,9 @@ def test_generator_is_deterministic_and_has_required_strata():
     assert sum(row["split"] == "test" for row in first) == 22
     assert sum("qc" in row["tags"] for row in first) == 15
     assert {tag for row in first for tag in row["tags"]} >= set(GEN_DOCS["AWKWARD"])
+
+
+def test_generated_document_exposes_label_to_extract():
+    record = GEN_DOCS["build"](20261116)[0]
+    text = GEN_DOCS["document_text"](record["fields"], None)
+    assert f"Сховище: {record['fields']['label']}" in text

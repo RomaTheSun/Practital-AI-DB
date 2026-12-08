@@ -278,19 +278,24 @@ def main(argv: list[str] | None = None) -> None:
                 )
             else:
                 fill_turn(row, example, result, args.mode)
-                if args.verify and example.fields is not None and isinstance(row["parsed"], dict):
-                    violations = verify.verify(row["parsed"])
+                if args.verify and example.fields is not None:
+                    row["initial_output_raw"] = row["output_raw"]
+                    row["initial_parsed"] = row["parsed"]
+                    row["initial_correct"] = row["correct"]
+                    violations = verify.verify(row["parsed"]) if isinstance(row["parsed"], dict) else [verify.Violation("schema", "Відповідь не відповідає схемі.", ())]
                     row["verify"] = [item.code for item in violations]
+                    row["repair_attempted"] = False
                     if violations:
                         repaired, repair_error = with_retries(
-                            lambda: clients.chat(spec.alias, verify.repair_messages(row["parsed"], violations), schema=DocFields),
+                            lambda: clients.chat(spec.alias, verify.repair_messages(row["parsed"], violations), schema=DocFields, max_tokens=512),
                             attempts=1,
                         )
                         row["repair_attempted"] = True
                         if repair_error is None:
                             fill_turn(row, example, repaired, "B")
+                            row["verify_after"] = [item.code for item in verify.verify(row["parsed"])] if row["parsed"] is not None else ["schema"]
                         else:
-                            row.update(error_type=repair_error[0], error=repair_error[1])
+                            row["repair_error"] = repair_error[1]
         data.append_row(out, row)
         attempts[example.id] += 1
         print(f"  {example.id}: {row['error_type'] or ('правильно' if row['correct'] else 'хибно')}")

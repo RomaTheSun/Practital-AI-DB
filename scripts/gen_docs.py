@@ -61,7 +61,7 @@ def document_text(fields: dict, awkward: str | None) -> str:
     total = f"{fields['total']:,.2f}".replace(",", "X").replace(".", ",").replace("X", "\u00a0") if awkward == "comma_number" else f"{fields['total']:.2f}"
     lines = [f"РАХУНОК {fields['doc_no']}", f"Дата видачі: {issued}", "Позиції:"]
     lines += [f"- {item['name']} × {item['qty']}" for item in fields["items"]]
-    lines += [f"Разом: {total} грн", f"Примітка: {fields['note'] or '—'}"]
+    lines += [f"Разом: {total} грн", f"Примітка: {fields['note'] or '—'}", f"Сховище: {fields['label']}"]
     return "\n".join(lines)
 
 

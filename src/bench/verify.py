@@ -1,5 +1,6 @@
 """Локальна перевірка витягнутих полів і безпечний repair-запит (крок 05)."""
 import re
+import json
 from dataclasses import dataclass
 
 
@@ -29,4 +30,4 @@ def verify(fields: dict | None) -> list[Violation]:
 def repair_messages(parsed: dict | None, violations: list[Violation]) -> list[dict]:
     """Один repair-прохід бачить тільки відповідь моделі та правила, не набір."""
     problems = [{"code": item.code, "message": item.message, "fields": item.fields} for item in violations]
-    return [{"role": "system", "content": "Виправ лише JSON за переліченими правилами. Не вигадуй нових фактів."}, {"role": "user", "content": {"parsed": parsed, "violations": problems}}]
+    return [{"role": "system", "content": "Виправ лише JSON за переліченими правилами. Не вигадуй нових фактів."}, {"role": "user", "content": json.dumps({"parsed": parsed, "violations": problems}, ensure_ascii=False)}]
