@@ -398,9 +398,9 @@ def fields_table(latest: list[dict]) -> str:
             expected = [row.get("fields_expected_present", {}).get(name) is True for row in latest]
             predicted = [row.get("fields_predicted_present", {}).get(name) is True for row in latest]
             tp = sum(e and p and field_ok(value) for e, p, value in zip(expected, predicted, values))
-            precision = tp / sum(predicted) if any(predicted) else 0.0
-            recall = tp / sum(expected) if any(expected) else 0.0
-            optional = f"P={precision:.2f}; R={recall:.2f}"
+            precision = f"{tp / sum(predicted):.2f}" if any(predicted) else "—"
+            recall = f"{tp / sum(expected):.2f}" if any(expected) else "—"
+            optional = f"P={precision}; R={recall}"
         else:
             optional = "—"
         table.append([name, n, f"{k/n:.2f}", f"[{low:.2f}; {high:.2f}]", optional])

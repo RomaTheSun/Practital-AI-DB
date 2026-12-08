@@ -14,6 +14,16 @@ uv run python scripts/report.py && git diff --exit-code docs/lab1
 
 Хмарні прогони потребують власного `OPENAI_API_KEY` у незакоміченому `.env`; для відтворення вже збережених таблиць ключ і мережа не потрібні. Історичні Gemini-артефакти збережені для provenance, але більше не є активною хмарною умовою.
 
+## Лабораторна 2 · GenAI-сервіс документів
+
+[Звіт, критерії та обмеження](docs/lab2/README.md). Таблиці Л2 відтворюються з наявних локальних журналів без API-ключа:
+
+```sh
+uv sync --locked
+uv run pytest -q
+uv run python scripts/report.py modality mod_flips fields gen verify
+```
+
 ## Лабораторна 3 · RAG для перевірки й оплати рахунків
 
 [Звіт, критерії та команди контрольних прогонів](docs/lab3/README.md).

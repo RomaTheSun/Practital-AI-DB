@@ -78,7 +78,7 @@ def test_lab2_jsonl_loads_channel_fields(tmp_path):
         "tags": ["q15"],
         "src_id": "t01",
         "channel": "clean",
-        "input_file": "data/lab2/media/t01.clean.png",
+        "input_file": "fixture/t01.clean.png",
         "input_sha256": "abc",
     }) + "\n", encoding="utf-8")
 

@@ -30,8 +30,8 @@ def test_generated_background_preserves_dark_document_text(tmp_path):
 
 
 def test_generated_file_path_is_repo_relative(tmp_path):
-    assert (Path("data/lab2/media/s000.gen.png").resolve().relative_to(Path.cwd())).as_posix().endswith(
-        "data/lab2/media/s000.gen.png"
+    assert (Path("fixture/s000.gen.png").resolve().relative_to(Path.cwd())).as_posix().endswith(
+        "fixture/s000.gen.png"
     )
 
 
