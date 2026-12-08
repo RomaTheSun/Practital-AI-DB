@@ -136,7 +136,7 @@ def _openai_messages(messages: list[dict], media: list[PreparedMedia] | None) ->
 
 def _openai_chat(spec, messages, tools, schema, media, params) -> Turn:
     kwargs = {key: value for key, value in params.items() if key in OPENAI_PARAMS}
-    extra = {key: value for key, value in params.items() if key not in OPENAI_PARAMS}
+    extra = {key: value for key, value in params.items() if key not in OPENAI_PARAMS and key != "timeout"}
     if spec.alias == "openrouter":
         extra["provider"] = {"require_parameters": True}
     if tools:
@@ -151,7 +151,10 @@ def _openai_chat(spec, messages, tools, schema, media, params) -> Turn:
             },
         }
     start = time.perf_counter()
-    response = _client(spec).chat.completions.create(
+    client = _client(spec)
+    if params.get("timeout") is not None:
+        client = client.with_options(timeout=params["timeout"])
+    response = client.chat.completions.create(
         model=spec.model,
         messages=_openai_messages(messages, media),
         extra_body=extra or None,
@@ -256,7 +259,10 @@ def _responses_chat(spec, messages, tools, schema, media, params) -> Turn:
         }
     kwargs = {name: value for name, value in kwargs.items() if value is not None}
     start = time.perf_counter()
-    response = _client(spec).responses.create(**kwargs)
+    client = _client(spec)
+    if params.get("timeout") is not None:
+        client = client.with_options(timeout=params["timeout"])
+    response = client.responses.create(**kwargs)
     latency_ms = round((time.perf_counter() - start) * 1000)
     output = getattr(response, "output", []) or []
     calls = [
@@ -411,6 +417,8 @@ def chat(
 ) -> Turn:
     """Один крок розмови. params перекривають spec.params; None не надсилається."""
     spec = models.get(alias)
+    if spec.api == "gemini_native" and params.get("timeout") is not None:
+        raise ValueError("окремий timeout для gemini_native не реалізовано")
     if media and not spec.caps.get("image"):
         raise ValueError(f"модель {alias!r} не має caps['image']")
     merged = {key: value for key, value in {**spec.params, **params}.items() if value is not None}

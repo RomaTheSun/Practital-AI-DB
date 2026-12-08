@@ -23,7 +23,7 @@ def test_service_repairs_once_with_text_only_violations(tmp_path, monkeypatch):
     monkeypatch.setattr(service.clients, "chat", fake_chat)
     result = service.extract(source, channel="text")
     assert result["repair_attempted"] and result["violations"] == []
-    assert len(calls) == 2 and calls[1][1]["max_tokens"] == 512
+    assert len(calls) == 2 and calls[1][1]["max_tokens"] == 512 and calls[1][1]["timeout"] == 60.0
     assert "private document" not in str(calls[1][0])
     assert isinstance(calls[1][0][1]["content"], str)
 
@@ -43,6 +43,15 @@ def test_fields_report_separates_datasets_with_same_id():
     report["block_fields"].__globals__["load_rows"] = lambda _: [{**row, "dataset_sha256": "old"}, {**row, "dataset_sha256": "new"}]
     output = report["block_fields"]({})
     assert "набір old" in output and "набір new" in output
+
+
+def test_verify_report_excludes_invalid_from_flagged_denominator():
+    report = runpy.run_path(str(Path(__file__).parents[1] / "scripts" / "report.py"))
+    rows = [{"id": "1", "error_type": None, "verify": ["schema"], "repair_attempted": True, "schema_valid": False}, {"id": "2", "error_type": None, "verify": [], "repair_attempted": False, "schema_valid": True}]
+    report["block_verify_lab2"].__globals__["load_rows"] = lambda _: rows
+    output = report["block_verify_lab2"]({})
+    assert "| 2 | 1 | 1 | 0 | 0 |" in output
+    assert "не визначено" in output
 
 
 def test_repair_message_is_json_text_without_source():
@@ -68,4 +77,27 @@ def test_runner_attempts_one_repair_for_invalid_schema(tmp_path, monkeypatch):
     row = json.loads(out.read_text())
     assert row["repair_attempted"] is True and row["initial_output_raw"] == "bad"
     assert len(calls) == 2 and "secret source" not in str(calls[1][0])
-    assert calls[1][1]["max_tokens"] == 512
+    assert calls[1][1]["max_tokens"] == 512 and calls[1][1]["timeout"] == 60.0
+
+
+def test_openai_timeout_is_client_option_not_model_parameter(monkeypatch):
+    class FakeClient:
+        def __init__(self):
+            self.chat = self.completions = self
+            self.timeout = None
+            self.request = None
+
+        def with_options(self, **kwargs):
+            self.timeout = kwargs["timeout"]
+            return self
+
+        def create(self, **kwargs):
+            self.request = kwargs
+            message = SimpleNamespace(content="ok", tool_calls=[], model_dump=lambda **_: {"role": "assistant", "content": "ok"})
+            return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")], usage=None, model="fake")
+
+    fake = FakeClient()
+    monkeypatch.setattr(clients, "_client", lambda spec: fake)
+    clients.chat("local-vision-4b", [{"role": "user", "content": "x"}], timeout=60.0)
+    assert fake.timeout == 60.0
+    assert "timeout" not in (fake.request["extra_body"] or {})

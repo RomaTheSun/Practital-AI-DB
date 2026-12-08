@@ -385,6 +385,21 @@ def fields_table(latest: list[dict]) -> str:
     return md_table(["поле", "n", "точність", "95% ДІ", "для optional"], table) + "\n\n" + md_table(["точний збіг", "валідні", "валідно, але хибно"], [[f"{exact}/{len(latest)}", f"{valid}/{len(latest)}", f"{valid_wrong}/{len(latest)}"]])
 
 
+def block_verify_lab2(_prices: dict) -> str:
+    """Подає метрики лише там, де історичні рядки містять потрібні докази."""
+    rows = load_rows("results/lab2/05-verify-*-v2.jsonl")
+    ok = list(latest_ok([r for r in rows if r.get("error_type") is None]).values())
+    if not ok:
+        return NO_DATA
+    invalid = sum("schema" in (r.get("verify") or []) for r in ok)
+    flagged = [r for r in ok if r.get("verify") and "schema" not in r["verify"]]
+    repairs = sum(r.get("repair_attempted") is True for r in ok)
+    repaired_valid = sum(r.get("repair_attempted") is True and r.get("schema_valid") is True for r in ok)
+    summary = md_table(["документів", "invalid до ремонту", "repair викликів", "repair → валідний", "flagged до ремонту"], [[len(ok), invalid, repairs, repaired_valid, len(flagged)]])
+    metrics = md_table(["метрика", "чисельник", "знаменник", "значення"], [[name, "—", len(flagged), "не визначено" if not flagged else "бракує полів у журналі"] for name in ("точність спрацьовувань", "частка врятованих", "частка зламаних")])
+    return summary + "\n\n" + metrics
+
+
 def block_morph(_prices: dict) -> str:
     rows = load_rows("results/lab3/01-morph*.jsonl")
     measurements = {row["params"]["mode"]: row for row in rows if not row["error_type"]}
@@ -717,6 +732,7 @@ BLOCKS = {
     "modality": ("docs/lab2/modality.md", block_modality),
     "mod_flips": ("docs/lab2/modality.md", block_mod_flips),
     "fields": ("docs/lab2/fields.md", block_fields),
+    "verify_lab2": ("docs/lab2/verify.md", block_verify_lab2),
     "morph": ("docs/lab3/retrieval.md", block_morph),
     "retrieval": ("docs/lab3/retrieval.md", block_retrieval),
     "rrf": ("docs/lab3/retrieval.md", block_rrf),

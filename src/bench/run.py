@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> None:
                     row["repair_attempted"] = False
                     if violations:
                         repaired, repair_error = with_retries(
-                            lambda: clients.chat(spec.alias, verify.repair_messages(row["parsed"], violations), schema=DocFields, max_tokens=512),
+                            lambda: clients.chat(spec.alias, verify.repair_messages(row["parsed"], violations), schema=DocFields, max_tokens=512, timeout=60.0),
                             attempts=1,
                         )
                         row["repair_attempted"] = True

@@ -30,7 +30,7 @@ def extract(source: str | Path, *, model: str = "local-vision", channel: str = "
     before = [asdict(item) for item in violations]
     repair_attempted = bool(violations)
     if repair_attempted:
-        repaired = clients.chat(model, verify.repair_messages(parsed, violations), schema=DocFields, max_tokens=512)
+        repaired = clients.chat(model, verify.repair_messages(parsed, violations), schema=DocFields, max_tokens=512, timeout=60.0)
         if repaired.parsed is not None:
             parsed = repaired.parsed.model_dump(mode="json")
             violations = verify.verify(parsed)
