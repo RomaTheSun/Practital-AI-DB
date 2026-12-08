@@ -50,3 +50,7 @@
   загалом 6 помилкових спроб. Резервний alias `gemini-native-lite` окремо
   фіксує `gemini-3.5-flash-lite` і не змінює ні модель, ні старий журнал.
   [Документація моделі й тариф](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite).
+- Резервний `01-clean-gemini-native-lite.jsonl`: 3/3 успішних відповіді,
+  3/3 правильні мітки, `api=gemini_native`; SHA набору, промпту й усіх трьох
+  переданих зображень звірено. Разом із локальним `openai_chat` це доказ
+  обох форм API; старі помилки 3.8 залишено окремо.
