@@ -131,6 +131,21 @@ MODELS: dict[str, ModelSpec] = {
         trains_on_data=True,
         **GEMINI_PRICE,
     ),
+    "gemini-native-lite": ModelSpec(
+        alias="gemini-native-lite",
+        api="gemini_native",
+        model="gemini-3.5-flash-lite",
+        base_url=None,
+        key_env="GEMINI_API_KEY",
+        params={"thinking_level": "low"},
+        caps={"image": True, "tools": True, "json_schema": True, "reasoning_control": True},
+        price_in=0.30,
+        price_out=2.50,
+        price_src="https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite#pricing",
+        price_date="2026-12-08",
+        free_tier=True,
+        trains_on_data=True,
+    ),
 }
 
 
