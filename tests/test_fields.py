@@ -1,4 +1,4 @@
-from bench.fields import field_matches
+from bench.fields import field_codes, field_matches
 
 
 EXPECTED = {"doc_no": "IN-1000", "total": 12345.67, "issued_on": "2026-10-20", "items": [{"name": "Кабель", "qty": 2}], "note": None, "label": "redis"}
@@ -6,6 +6,13 @@ EXPECTED = {"doc_no": "IN-1000", "total": 12345.67, "issued_on": "2026-10-20", "
 
 def test_invalid_response_is_wrong_even_when_optional_expected_is_null():
     assert not any(field_matches(EXPECTED, None).values())
+    assert set(field_codes(EXPECTED, None).values()) == {"missing"}
+
+
+def test_field_codes_distinguish_empty_missing_and_spurious():
+    assert field_codes(EXPECTED, EXPECTED)["note"] == "empty_ok"
+    assert field_codes(EXPECTED, {**EXPECTED, "note": "вигадане"})["note"] == "spurious"
+    assert field_codes(EXPECTED, {**EXPECTED, "total": None})["total"] == "missing"
 
 
 def test_field_matches_normalizes_number_date_and_list():

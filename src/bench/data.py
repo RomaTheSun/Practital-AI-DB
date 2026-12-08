@@ -56,11 +56,12 @@ def sha256_file(path: str | Path) -> str:
 FIELDS = (
     "run_id", "ts", "git_sha", "dataset_sha256", "prompt_version", "prompt_sha256",
     "alias", "api", "model_requested", "model_reported", "params", "mode", "id", "split", "tags",
-    "src_id", "channel", "input_file", "media_sha256",
+    "src_id", "channel", "variant", "input_file", "media_sha256",
     "output_raw", "parsed", "schema_valid", "correct", "finish_reason",
     "fields_correct",
     "fields_expected_present", "fields_predicted_present",
-    "verify", "repair_attempted",
+    "verify", "repair_attempted", "repair_error", "verify_after",
+    "initial_output_raw", "initial_parsed", "initial_correct", "fields_correct_before",
     "input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens",
     "latency_ms", "attempt", "concurrency", "error_type", "error",
 )

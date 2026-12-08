@@ -156,6 +156,8 @@ def validate_synth(path: Path) -> tuple[list[dict], list[str]]:
         errors.append("synth: потрібні split dev=8 і test=22")
     if sum("qc" in row.get("tags", []) for row in rows) != 15:
         errors.append("synth: рівно 15 рядків test мають тег qc")
+    if any("qc" in row.get("tags", []) and row.get("split") != "test" for row in rows):
+        errors.append("synth: qc дозволений лише у test")
     required_awkward = {"empty", "twins", "date_format", "long_list", "comma_number", "boundary"}
     tags = {tag for row in rows for tag in row.get("tags", [])}
     if not required_awkward <= tags:
@@ -176,6 +178,10 @@ def validate_synth(path: Path) -> tuple[list[dict], list[str]]:
         if media is None or not media.is_file():
             errors.append(f"{prefix}: input_file відсутній або поза репозиторієм")
             continue
+        if not media.is_relative_to(MEDIA_ROOT.resolve()):
+            errors.append(f"{prefix}: медіафайл має лежати в data/lab2/media")
+        if media.stat().st_size > MAX_FILE_BYTES:
+            errors.append(f"{prefix}: медіафайл більший за {MAX_FILE_BYTES} байтів")
         if row.get("input_sha256") != sha256(media):
             errors.append(f"{prefix}: input_sha256 не збігається")
         try:
@@ -184,6 +190,13 @@ def validate_synth(path: Path) -> tuple[list[dict], list[str]]:
                     errors.append(f"{prefix}: довга сторона перевищує 1280px")
         except (OSError, ValueError) as exc:
             errors.append(f"{prefix}: PNG не читається ({type(exc).__name__})")
+    if MEDIA_ROOT.is_dir() and sum(p.stat().st_size for p in MEDIA_ROOT.rglob("*") if p.is_file()) > MAX_MEDIA_BYTES:
+        errors.append(f"{MEDIA_ROOT}: перевищено межу {MAX_MEDIA_BYTES} байтів")
+    if not FONTS_ROOT.is_dir() or not any(p.is_file() for p in FONTS_ROOT.glob("LICENSE*")):
+        errors.append(f"{FONTS_ROOT}: потрібна ліцензія шрифту")
+    attributes = ROOT / ".gitattributes"
+    if attributes.is_file() and "filter=lfs" in attributes.read_text(encoding="utf-8"):
+        errors.append(".gitattributes: Git LFS для Л2 заборонено")
     return rows, errors
 
 

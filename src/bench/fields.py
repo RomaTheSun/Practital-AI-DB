@@ -14,3 +14,19 @@ def field_matches(expected: dict, actual: dict | None) -> dict[str, bool]:
         "note": expected.get("note") == actual.get("note"),
         "label": norm(str(expected.get("label", ""))) == norm(str(actual.get("label", ""))),
     }
+
+
+def field_codes(expected: dict, actual: dict | None) -> dict[str, str]:
+    """Коди результату поля, включно з відсутніми значеннями."""
+    matches = field_matches(expected, actual)
+    result = {}
+    for key, matched in matches.items():
+        if actual is None or key not in actual:
+            result[key] = "missing"
+        elif expected.get(key) is None:
+            result[key] = "empty_ok" if actual[key] is None else "spurious"
+        elif actual[key] is None:
+            result[key] = "missing"
+        else:
+            result[key] = "ok" if matched else "wrong"
+    return result

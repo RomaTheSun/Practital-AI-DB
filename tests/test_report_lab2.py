@@ -54,3 +54,11 @@ def test_fields_block_reports_each_field_and_optional_metrics(monkeypatch):
     monkeypatch.setattr(report, "load_rows", lambda pattern: rows)
     markdown = report.block_fields({})
     assert "doc_no" in markdown and "note" in markdown and "P=0.50; R=0.50" in markdown
+
+
+def test_gen_report_uses_only_paired_sources(monkeypatch):
+    rows = [{"alias": "local", "variant": "plain", "src_id": "a", "correct": False, "error_type": None}, {"alias": "local", "variant": "gen", "src_id": "a", "correct": True, "error_type": None}, {"alias": "local", "variant": "gen", "src_id": "b", "correct": True, "error_type": None}]
+    monkeypatch.setattr(report, "load_rows", lambda _: rows)
+    output = report.block_gen({})
+    assert "| local | gen | 2 | 1.00 |" in output
+    assert "| 1 | 1 | 0 |" in output

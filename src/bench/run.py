@@ -11,10 +11,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from bench import agent_loop, clients, data, media, models, prompts, schema, score
-from bench.fields import field_matches
+from bench import agent_loop, clients, data, media, models, prompts, schema, score, service
+from bench.fields import field_codes
 from bench.schema_fields import DocFields
-from bench import verify
 
 RETRYABLE = {"rate_limit", "server", "timeout"}
 
@@ -68,7 +67,7 @@ def evaluate(
             parsed, valid = None, False
     else:
         parsed, valid = score.parse_output(turn.text or ""), None
-    correct = parsed == example.fields if example.fields is not None else (parsed is not None and score.is_correct(example.expected, parsed))
+    correct = all(value in {"ok", "empty_ok"} for value in field_codes(example.fields, parsed).values()) if example.fields is not None else (parsed is not None and score.is_correct(example.expected, parsed))
     return parsed, valid, correct
 
 
@@ -87,7 +86,7 @@ def fill_turn(row: dict, example: data.Example, turn: clients.Turn, mode: str | 
         reasoning_tokens=usage.reasoning,
         cached_tokens=usage.cached,
         latency_ms=turn.latency_ms,
-        fields_correct=field_matches(example.fields, parsed) if example.fields is not None else None,
+        fields_correct=field_codes(example.fields, parsed) if example.fields is not None else None,
         fields_expected_present={key: value is not None for key, value in example.fields.items()} if example.fields is not None else None,
         fields_predicted_present={key: value is not None for key, value in (parsed or {}).items()} if example.fields is not None else None,
     )
@@ -188,6 +187,8 @@ def main(argv: list[str] | None = None) -> None:
     spec, prompt = models.get(args.model), prompts.load_prompt(args.prompt)
     ensure_channel_supported(spec, args.channel, args.tools)
     examples = data.load_jsonl(args.data)
+    if args.channel:
+        examples = [replace(example, channel=args.channel) if example.fields is not None and example.channel is None else example for example in examples]
     ids = args.ids.split(",") if args.ids else None
     if args.ids_file:
         with open(args.ids_file, encoding="utf-8") as file:
@@ -229,18 +230,25 @@ def main(argv: list[str] | None = None) -> None:
         common["tools_enabled"] = bool(tool_names)
     print(f"{run_id}: {len(todo)} прикладів → {out}")
     for example in todo:
-        messages, media_input = request_input(example, prompt, dev)
         row = data.new_row(
             **common,
             id=example.id,
             split=example.split,
             tags=example.tags,
             src_id=example.src_id,
-            channel=example.channel,
+            channel=example.channel or ("text" if example.fields is not None else None),
+            variant=example.variant,
             input_file=example.input_file,
-            media_sha256=example.input_sha256 if example.channel != "text" else None,
+            media_sha256=example.input_sha256 if example.channel not in (None, "text") else None,
             attempt=attempts[example.id] + 1,
         )
+        try:
+            messages, media_input = request_input(example, prompt, dev)
+        except (OSError, ValueError) as exc:
+            row.update(ts=data.utc_now(), error_type="media", error=f"{type(exc).__name__}: {exc}"[:500])
+            data.append_row(out, row)
+            print(f"  {example.id}: media")
+            continue
         started = time.perf_counter()
         if args.tools is not None:
             result, error = with_retries(
@@ -252,6 +260,11 @@ def main(argv: list[str] | None = None) -> None:
                     case_id=example.id,
                     trace_path=str(trace_path),
                 ),
+                attempts=max(1, args.retry_attempts),
+            )
+        elif example.fields is not None:
+            result, error = with_retries(
+                lambda: service.extract(None, model=spec.alias, channel=example.channel or "text", messages=messages, prepared_media=media_input, mode=args.mode or "A", repair=args.verify),
                 attempts=max(1, args.retry_attempts),
             )
         else:
@@ -276,26 +289,22 @@ def main(argv: list[str] | None = None) -> None:
                     result,
                     round((time.perf_counter() - started) * 1000),
                 )
-            else:
-                fill_turn(row, example, result, args.mode)
-                if args.verify and example.fields is not None:
+            elif example.fields is not None:
+                fill_turn(row, example, result["_initial_turn"], args.mode or "A")
+                if args.verify:
                     row["initial_output_raw"] = row["output_raw"]
                     row["initial_parsed"] = row["parsed"]
                     row["initial_correct"] = row["correct"]
-                    violations = verify.verify(row["parsed"]) if isinstance(row["parsed"], dict) else [verify.Violation("schema", "Відповідь не відповідає схемі.", ())]
-                    row["verify"] = [item.code for item in violations]
-                    row["repair_attempted"] = False
-                    if violations:
-                        repaired, repair_error = with_retries(
-                            lambda: clients.chat(spec.alias, verify.repair_messages(row["parsed"], violations), schema=DocFields, max_tokens=512, timeout=60.0),
-                            attempts=1,
-                        )
-                        row["repair_attempted"] = True
-                        if repair_error is None:
-                            fill_turn(row, example, repaired, "B")
-                            row["verify_after"] = [item.code for item in verify.verify(row["parsed"])] if row["parsed"] is not None else ["schema"]
-                        else:
-                            row["repair_error"] = repair_error[1]
+                    row["fields_correct_before"] = row["fields_correct"]
+                    row["verify"] = {"flags_before": result["initial_violations"], "flags_after": result["violations"], "repaired": result["repair_attempted"], "repair_error": result["repair_error"], "status": "invalid" if row["parsed"] is None else "flagged" if result["violations"] else "verified"}
+                    row["verify"]["fields_correct_before"] = row["fields_correct_before"]
+                    row["repair_attempted"] = result["repair_attempted"]
+                    if result["_repair_turn"] is not None:
+                        fill_turn(row, example, result["_repair_turn"], "B")
+                    row["latency_ms"] = round((time.perf_counter() - started) * 1000)
+                    data.append_row(trace_path, {"run_id": run_id, "id": example.id, "initial_output_raw": row["initial_output_raw"], "output_raw": row["output_raw"], "verify": row["verify"]})
+            else:
+                fill_turn(row, example, result, args.mode)
         data.append_row(out, row)
         attempts[example.id] += 1
         print(f"  {example.id}: {row['error_type'] or ('правильно' if row['correct'] else 'хибно')}")

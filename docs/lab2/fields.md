@@ -5,7 +5,7 @@
 режим B передає строгу Pydantic-схему провайдеру.
 
 <!-- report:begin fields -->
-### local-vision-4b · режим A · набір 7a7bee3f5bca57ddea9e9052da9e4bce8de6ad9aabc2be6aac4fa32fdbc4c36d
+### local-vision-4b · режим A · набір 7a7bee3f5bca57ddea9e9052da9e4bce8de6ad9aabc2be6aac4fa32fdbc4c36d · файл 04-A-local-vision-4b-v2.jsonl
 
 | поле | n | точність | 95% ДІ | для optional |
 |---|---|---|---|---|
@@ -20,7 +20,7 @@
 |---|---|---|
 | 0/15 | 0/15 | 0/15 |
 
-### local-vision-4b · режим A · набір e11247172dec324e50fb87484f788b05994e2050d79f1022f0e9a9a60dee3bfe
+### local-vision-4b · режим A · набір e11247172dec324e50fb87484f788b05994e2050d79f1022f0e9a9a60dee3bfe · файл 04-A-local-vision-4b.jsonl
 
 | поле | n | точність | 95% ДІ | для optional |
 |---|---|---|---|---|
@@ -35,7 +35,7 @@
 |---|---|---|
 | 0/15 | 0/15 | 0/15 |
 
-### local-vision-4b · режим B · набір 7a7bee3f5bca57ddea9e9052da9e4bce8de6ad9aabc2be6aac4fa32fdbc4c36d
+### local-vision-4b · режим B · набір 7a7bee3f5bca57ddea9e9052da9e4bce8de6ad9aabc2be6aac4fa32fdbc4c36d · файл 04-B-local-vision-4b-v2.jsonl
 
 | поле | n | точність | 95% ДІ | для optional |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@
 |---|---|---|
 | 0/15 | 3/15 | 3/15 |
 
-### local-vision-4b · режим B · набір e11247172dec324e50fb87484f788b05994e2050d79f1022f0e9a9a60dee3bfe
+### local-vision-4b · режим B · набір e11247172dec324e50fb87484f788b05994e2050d79f1022f0e9a9a60dee3bfe · файл 04-B-local-vision-4b.jsonl
 
 | поле | n | точність | 95% ДІ | для optional |
 |---|---|---|---|---|

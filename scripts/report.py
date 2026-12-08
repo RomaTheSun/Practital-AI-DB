@@ -79,6 +79,10 @@ def frac(k: int, n: int) -> str:
     return f"{k}/{n}" if n else "—"
 
 
+def field_ok(value) -> bool:
+    return value is True or value in ("ok", "empty_ok")
+
+
 def acc_table(groups: dict[str, list[dict]], prices: dict) -> str:
     table = []
     for name, rows in groups.items():
@@ -352,14 +356,35 @@ def block_mod_flips(_prices: dict) -> str:
     return modality_flips_table(load_rows("results/lab2/02-*.jsonl"))
 
 
+def block_gen(_prices: dict) -> str:
+    rows = [row for row in load_rows("results/lab2/04-gen-*.jsonl") if row.get("error_type") is None]
+    groups = defaultdict(dict)
+    for row in rows:
+        if row.get("src_id") and row.get("variant") in {"plain", "gen"}:
+            groups[(row.get("alias", "—"), row.get("variant"))][row["src_id"]] = row
+    if not groups:
+        return NO_DATA
+    table = []
+    for (alias, variant), group in sorted(groups.items()):
+        n = len(group)
+        k = sum(row.get("correct") is True for row in group.values())
+        low, high = wilson_ci(k, n)
+        plain = groups.get((alias, "plain"), {})
+        common = set(plain) & set(group) if variant == "gen" else set()
+        fixed = sum(not plain[key].get("correct") and group[key].get("correct") for key in common)
+        broken = sum(plain[key].get("correct") and not group[key].get("correct") for key in common)
+        table.append([alias, variant, n, f"{k/n:.2f}", f"[{low:.2f}; {high:.2f}]", len(common) if variant == "gen" else "—", fixed if variant == "gen" else "—", broken if variant == "gen" else "—"])
+    return md_table(["модель", "варіант", "n", "точність", "95% ДІ", "спільних", "стали правильними", "стали хибними"], table)
+
+
 def block_fields(_prices: dict) -> str:
     rows = [row for row in load_rows("results/lab2/04-*.jsonl") if row.get("error_type") is None]
     groups = defaultdict(list)
     for row in rows:
-        groups[(row.get("alias", "—"), row.get("mode", "—"), row.get("dataset_sha256") or "невідомий")].append(row)
+        groups[(row.get("alias", "—"), row.get("mode", "—"), row.get("dataset_sha256") or "невідомий", row.get("_file", "—"))].append(row)
     if not groups:
         return NO_DATA
-    return "\n\n".join(f"### {alias} · режим {mode} · набір {digest}\n\n" + fields_table(list(latest_ok(group).values())) for (alias, mode, digest), group in sorted(groups.items()))
+    return "\n\n".join(f"### {alias} · режим {mode} · набір {digest} · файл {name}\n\n" + fields_table(list(latest_ok(group).values())) for (alias, mode, digest, name), group in sorted(groups.items()))
 
 
 def fields_table(latest: list[dict]) -> str:
@@ -367,12 +392,12 @@ def fields_table(latest: list[dict]) -> str:
     table = []
     for name in names:
         values = [row.get("fields_correct", {}).get(name) for row in latest]
-        k, n = sum(value is True for value in values), len(values)
+        k, n = sum(field_ok(value) for value in values), len(values)
         low, high = wilson_ci(k, n)
         if name == "note":
             expected = [row.get("fields_expected_present", {}).get(name) is True for row in latest]
             predicted = [row.get("fields_predicted_present", {}).get(name) is True for row in latest]
-            tp = sum(e and p and value is True for e, p, value in zip(expected, predicted, values))
+            tp = sum(e and p and field_ok(value) for e, p, value in zip(expected, predicted, values))
             precision = tp / sum(predicted) if any(predicted) else 0.0
             recall = tp / sum(expected) if any(expected) else 0.0
             optional = f"P={precision:.2f}; R={recall:.2f}"
@@ -388,15 +413,35 @@ def fields_table(latest: list[dict]) -> str:
 def block_verify_lab2(_prices: dict) -> str:
     """Подає метрики лише там, де історичні рядки містять потрібні докази."""
     rows = load_rows("results/lab2/05-verify-*-v2.jsonl")
-    ok = list(latest_ok([r for r in rows if r.get("error_type") is None]).values())
-    if not ok:
+    groups = defaultdict(list)
+    for row in rows:
+        if row.get("error_type") is None:
+            groups[row.get("_file", "—")].append(row)
+    if not groups:
         return NO_DATA
-    invalid = sum("schema" in (r.get("verify") or []) for r in ok)
-    flagged = [r for r in ok if r.get("verify") and "schema" not in r["verify"]]
+    return "\n\n".join(f"### {name}\n\n" + verify_table(list(latest_ok(group).values())) for name, group in sorted(groups.items()))
+
+
+def verify_table(ok: list[dict]) -> str:
+    def flags(row):
+        info = row.get("verify") or []
+        return info.get("flags_before", []) if isinstance(info, dict) else info
+
+    def is_invalid(row):
+        return any((flag.get("code") if isinstance(flag, dict) else flag) == "schema" for flag in flags(row))
+
+    invalid = sum(is_invalid(r) for r in ok)
+    flagged = [r for r in ok if flags(r) and not is_invalid(r)]
     repairs = sum(r.get("repair_attempted") is True for r in ok)
     repaired_valid = sum(r.get("repair_attempted") is True and r.get("schema_valid") is True for r in ok)
     summary = md_table(["документів", "invalid до ремонту", "repair викликів", "repair → валідний", "flagged до ремонту"], [[len(ok), invalid, repairs, repaired_valid, len(flagged)]])
-    metrics = md_table(["метрика", "чисельник", "знаменник", "значення"], [[name, "—", len(flagged), "не визначено" if not flagged else "бракує полів у журналі"] for name in ("точність спрацьовувань", "частка врятованих", "частка зламаних")])
+    has_evidence = all(isinstance(r.get("fields_correct_before"), dict) and isinstance(r.get("fields_correct"), dict) and all(isinstance(f, dict) and "fields" in f for f in flags(r)) for r in flagged)
+    numerators = [
+        sum(any(not field_ok(r["fields_correct_before"].get(field)) for flag in flags(r) for field in flag["fields"]) for r in flagged),
+        sum(isinstance(r.get("verify"), dict) and r["verify"].get("status") == "verified" and all(field_ok(v) for v in r["fields_correct"].values()) for r in flagged),
+        sum(all(field_ok(v) for v in r["fields_correct_before"].values()) and not all(field_ok(v) for v in r["fields_correct"].values()) for r in flagged),
+    ] if flagged and has_evidence else []
+    metrics = md_table(["метрика", "чисельник", "знаменник", "значення", "95% ДІ"], [[name, numerators[i] if numerators else "—", len(flagged), f"{numerators[i] / len(flagged):.2f}" if numerators else ("не визначено" if not flagged else "бракує полів у журналі"), "[%.2f; %.2f]" % wilson_ci(numerators[i], len(flagged)) if numerators else "—"] for i, name in enumerate(("точність спрацьовувань", "частка врятованих", "частка зламаних"))])
     return summary + "\n\n" + metrics
 
 
@@ -732,7 +777,8 @@ BLOCKS = {
     "modality": ("docs/lab2/modality.md", block_modality),
     "mod_flips": ("docs/lab2/modality.md", block_mod_flips),
     "fields": ("docs/lab2/fields.md", block_fields),
-    "verify_lab2": ("docs/lab2/verify.md", block_verify_lab2),
+    "gen": ("docs/lab2/generation.md", block_gen),
+    "verify": ("docs/lab2/verify.md", block_verify_lab2),
     "morph": ("docs/lab3/retrieval.md", block_morph),
     "retrieval": ("docs/lab3/retrieval.md", block_retrieval),
     "rrf": ("docs/lab3/retrieval.md", block_rrf),

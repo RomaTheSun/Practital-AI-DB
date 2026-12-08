@@ -2,6 +2,7 @@
 import re
 import json
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -22,8 +23,14 @@ def verify(fields: dict | None) -> list[Violation]:
     items = fields.get("items")
     if not isinstance(items, list) or not items:
         errors.append(Violation("items_nonempty", "Потрібна непорожня множина позицій.", ("items",)))
-    elif isinstance(total, (int, float)) and total < sum(item.get("qty", 0) for item in items if isinstance(item, dict)):
-        errors.append(Violation("total_vs_items", "Сума не може бути меншою за суму кількостей позицій.", ("total", "items")))
+    note = fields.get("note")
+    payment = re.search(r"Дата платежу:\s*(\d{4}-\d{2}-\d{2})", note) if isinstance(note, str) else None
+    if payment:
+        try:
+            if date.fromisoformat(payment.group(1)) < date.fromisoformat(str(fields.get("issued_on", ""))):
+                errors.append(Violation("payment_before_issue", "Дата платежу не може передувати даті видачі.", ("issued_on", "note")))
+        except ValueError:
+            errors.append(Violation("date_format", "Дати мають бути дійсними ISO-датами.", ("issued_on", "note")))
     return errors
 
 
