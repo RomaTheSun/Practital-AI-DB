@@ -12,7 +12,7 @@
 | Г3 | 00 · правила, `data.md`, еталон Л1 | `git diff cf1ae16 -- data/golden.jsonl` | локально, SHA дедлайну уточнити |
 | Г4 | 06 · ця таблиця | відкрити README | так |
 | П1 | 00 · `agent.md`, `AGENTS.md` | `uv run pytest -q` | локально |
-| П2 | 01 · клієнт, `test_media.py` | перевірити `results/lab2/01-*.jsonl` | ні: немає двох API-прогонів |
+| П2 | 01 · клієнт, `test_media.py` | перевірити `results/lab2/01-*.jsonl` | частково: обидві форми API викликано, Gemini повернув лише 503/504 |
 | П3 | 01 · `data.md`, `docs.jsonl` | `uv run python scripts/validate_docs.py` | локально |
 | П4 | 02 · `modality.md` | `uv run python scripts/report.py modality mod_flips` | локально: text/clean/scan × 2 моделі |
 | П5 | 02 · помилки та injection у `modality.md` | відкрити звіт | локально; GitHub-посилання потребують push |
