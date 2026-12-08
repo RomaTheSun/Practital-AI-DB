@@ -775,7 +775,7 @@ BLOCKS = {
     "structured": ("docs/lab1/structured.md", block_structured),
     "tools": ("docs/lab1/tools.md", block_tools),
     "modality": ("docs/lab2/modality.md", block_modality),
-    "mod_flips": ("docs/lab2/modality.md", block_mod_flips),
+    "mod_flips": ("docs/lab2/modality.md", block_mod_flips, "flips"),
     "fields": ("docs/lab2/fields.md", block_fields),
     "gen": ("docs/lab2/generation.md", block_gen),
     "verify": ("docs/lab2/verify.md", block_verify_lab2),
@@ -807,8 +807,8 @@ def main() -> None:
         price_in, price_out = pair.split("/")
         prices[alias] = (float(price_in), float(price_out))
     for name in args.blocks or BLOCKS:
-        md_path, build = BLOCKS[name]
-        write_block(md_path, name, build(prices))
+        md_path, build, *marker = BLOCKS[name]
+        write_block(md_path, marker[0] if marker else name, build(prices))
         print(f"{md_path}: {name}")
 
 

@@ -14,7 +14,7 @@
 | П1 | 00 · `agent.md`, `AGENTS.md` | `uv run pytest -q` | локально |
 | П2 | 01 · клієнт, `test_media.py` | перевірити `results/lab2/01-*.jsonl` | ні: немає двох API-прогонів |
 | П3 | 01 · `data.md`, `docs.jsonl` | `uv run python scripts/validate_docs.py` | локально |
-| П4 | 02 · `modality.md` | `uv run python scripts/report.py modality mod_flips` | частково: потрібен scan |
+| П4 | 02 · `modality.md` | `uv run python scripts/report.py modality mod_flips` | локально: text/clean/scan × 2 моделі |
 | П5 | 02 · помилки та injection у `modality.md` | відкрити звіт | локально; GitHub-посилання потребують push |
 | П6 | 03 · `schema_fields.py`, `synth-v2.jsonl` | `uv run python scripts/validate_docs.py --path data/lab2/synth-v2.jsonl` | частково: шлях `synth.jsonl` лишено історичним |
 | П7 | 03 · `generation.md`, `generated-v2.jsonl` | `uv run python scripts/report.py gen` | локально, історичний manifest окремий |
@@ -47,8 +47,8 @@ field-level метрики й локальні правила верифікац
 
 ## Ключові виміри
 
-- Крок 02: на 15 парних документах Bonsai 4B має 9/15 у text і 9/15 у clean;
-  clean повільніший (10 154 мс проти 3 521 мс). Типовий канал — **text**.
+- Крок 02: на 15 парних документах Bonsai 4B має 9/15 у text, clean і scan;
+  clean повільніший (10 154 мс проти 3 521 мс для text). Типовий канал — **text**.
 - Крок 03: 30 синтетичних записів (dev=8, test=22, qc=15), шість awkward
   категорій і п'ять парних `gen`-фонів із зафіксованими seed/SHA.
 - Крок 04: на 22 test-документах v2 B має 4/22 валідних JSON, A — 0/22;

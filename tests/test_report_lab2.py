@@ -62,3 +62,13 @@ def test_gen_report_uses_only_paired_sources(monkeypatch):
     output = report.block_gen({})
     assert "| local | gen | 2 | 1.00 |" in output
     assert "| 1 | 1 | 0 |" in output
+
+
+def test_modality_flips_can_use_a_distinct_report_marker(tmp_path, monkeypatch):
+    import sys
+    path = tmp_path / "report.md"
+    path.write_text("<!-- report:begin flips -->\nold\n<!-- report:end -->\n")
+    monkeypatch.setitem(report.BLOCKS, "mod_flips", (str(path), lambda _: "new", "flips"))
+    monkeypatch.setattr(sys, "argv", ["report.py", "mod_flips"])
+    report.main()
+    assert "<!-- report:begin flips -->\nnew\n<!-- report:end -->" in path.read_text()
